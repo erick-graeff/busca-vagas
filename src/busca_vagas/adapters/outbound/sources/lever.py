@@ -1,6 +1,7 @@
 """Fonte Lever (api.lever.co): API pública de vagas por empresa."""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import requests
@@ -56,4 +57,11 @@ class LeverSource:
             # descriptionBodyPlain = corpo da vaga, sem o texto institucional ("opening")
             # nem os benefícios ("additional"), que só geram ruído no filtro.
             description=item.get("descriptionBodyPlain") or item.get("descriptionPlain") or "",
+            published_at=_from_millis(item.get("createdAt")),
         )
+
+
+def _from_millis(value: Any) -> datetime | None:
+    if not isinstance(value, int | float):
+        return None
+    return datetime.fromtimestamp(value / 1000, tz=UTC)

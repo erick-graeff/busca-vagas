@@ -68,7 +68,7 @@ class SearchJobsService:
         # [3] perfil e [4] regras
         results: list[ScoredPosting] = []
         for posting, profile in candidates.values():
-            if not passes_profile(posting, profile, self._rules):
+            if not passes_profile(posting, profile, self._rules, now):
                 continue
             if (scored := score(posting, self._rules)) is not None:
                 results.append(scored)

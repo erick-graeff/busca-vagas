@@ -22,4 +22,12 @@ class JsonFileNotifier:
             ],
         }
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._path.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False, default=_iso), encoding="utf-8"
+        )
+
+
+def _iso(value):
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    raise TypeError(f"não serializável: {type(value).__name__}")

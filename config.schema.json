@@ -320,6 +320,20 @@
           "description": "Aceita vagas cujo título não indica senioridade.",
           "title": "Accept Unspecified Level",
           "type": "boolean"
+        },
+        "max_age_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. null = sem limite.",
+          "title": "Max Age Days"
         }
       },
       "title": "ProfileConfig",
@@ -327,10 +341,10 @@
     },
     "SourceConfig": {
       "additionalProperties": true,
-      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).",
+      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no portal.gupy.io, ex.: [\"python\", \"backend\"]; cada uma traz\nas 12 vagas mais recentes), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"),\n`timeout` (s, padrão 30).",
       "properties": {
         "type": {
-          "description": "Tipo da fonte. Disponíveis: 'lever'.",
+          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy'.",
           "title": "Type",
           "type": "string"
         },

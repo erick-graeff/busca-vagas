@@ -107,15 +107,24 @@ class ProfileConfig(_Strict):
     accept_unspecified_level: bool = Field(
         True, description="Aceita vagas cujo título não indica senioridade."
     )
+    max_age_days: int | None = Field(
+        None,
+        ge=1,
+        description="Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. "
+        "null = sem limite.",
+    )
 
 
 class SourceConfig(_Open):
     """Fonte de vagas. Os demais campos dependem do `type`.
 
     lever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).
+    gupy: `terms` (lista de buscas no portal.gupy.io, ex.: ["python", "backend"]; cada uma traz
+    as 12 vagas mais recentes), `workplace_types` (opcional: "remote", "hybrid", "on-site"),
+    `timeout` (s, padrão 30).
     """
 
-    type: str = Field(description="Tipo da fonte. Disponíveis: 'lever'.")
+    type: str = Field(description="Tipo da fonte. Disponíveis: 'lever', 'gupy'.")
     profile: str = Field(description="Nome de um perfil definido em `profiles`.")
 
 

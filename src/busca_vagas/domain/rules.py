@@ -64,3 +64,4 @@ class SearchProfile:
     countries: frozenset[str] = frozenset()  # vazio = qualquer país
     remote_only: bool = False
     accept_unspecified_level: bool = True
+    max_age_days: int | None = None  # descarta vagas publicadas há mais tempo; None = sem limite

@@ -4,7 +4,13 @@ Busca vagas em fontes configuráveis, aplica um **filtro determinístico** por p
 opcionalmente, pede a uma IA (via [opencode](https://opencode.ai)) uma avaliação de aderência entre
 cada vaga e o seu currículo. Pensado para rodar no cron e avisar só das vagas novas, inclusive pelo Telegram.
 
-Fontes suportadas hoje: **Lever** (qualquer empresa em `jobs.lever.co/<empresa>`).
+Fontes suportadas hoje:
+
+- **Lever:** qualquer empresa em `jobs.lever.co/<empresa>`.
+- **Gupy:** busca por termo no [portal.gupy.io](https://portal.gupy.io), em todas as empresas que
+  usam a Gupy (muitas vagas brasileiras). Não é uma API oficial: a fonte lê o JSON da página
+  pública de resultados, que traz as 12 vagas mais recentes de cada termo, com a descrição
+  completa. Se a Gupy mudar o site, a fonte falha com um aviso (e o Telegram avisa uma vez).
 
 ## Instalação
 
@@ -147,7 +153,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `filter.stack_exclude` | Descarta pela stack no título, a menos que ele cite uma palavra obrigatória. |
 | `filter.required`      | A vaga precisa citar ao menos uma (e elas pontuam).                        |
 | `filter.keywords`      | Só pontuam.                                                                |
-| `profiles`             | Perfis por nome: `levels` (`junior`, `pleno`, `senior`, `master`), `countries`, `remote_only`. |
+| `profiles`             | Perfis por nome: `levels` (`junior`, `pleno`, `senior`, `master`), `countries`, `remote_only`, `max_age_days` (descarta vagas publicadas há mais de N dias). |
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
 | `notifiers`            | Acionados com `--notify`.                                                  |

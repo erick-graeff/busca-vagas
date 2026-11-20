@@ -24,11 +24,24 @@ class CachedSource:
 
     def fetch(self) -> list[Posting]:
         if not self._refresh and (cached := self._store.get(NAMESPACE, self.name)) is not None:
-            return [Posting(**p) for p in cached["postings"]]
+            return [_load(p) for p in cached["postings"]]
         postings = self._inner.fetch()
         self._store.set(
             NAMESPACE,
             self.name,
-            {"fetched_at": datetime.now().isoformat(), "postings": [asdict(p) for p in postings]},
+            {"fetched_at": datetime.now().isoformat(), "postings": [_dump(p) for p in postings]},
         )
         return postings
+
+
+def _dump(posting: Posting) -> dict:
+    data = asdict(posting)
+    if posting.published_at:
+        data["published_at"] = posting.published_at.isoformat()
+    return data
+
+
+def _load(data: dict) -> Posting:
+    if data.get("published_at"):
+        data = {**data, "published_at": datetime.fromisoformat(data["published_at"])}
+    return Posting(**data)

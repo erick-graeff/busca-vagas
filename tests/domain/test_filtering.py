@@ -93,3 +93,17 @@ def test_posting_key_uses_native_id_or_derives_one():
     assert no_id.key != make_posting(id="", url="https://example.com/vaga/10").key
     no_url = make_posting(id="", url="", title="Dev Python", location="Remoto")
     assert no_url.key == make_posting(id="", url="", title="dev python ", location="remoto").key
+
+
+def test_max_age_days(rules):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+    profile = SearchProfile(levels=frozenset({Level.SENIOR}), max_age_days=7)
+    fresh = make_posting(published_at=now - timedelta(days=6))
+    old = make_posting(published_at=now - timedelta(days=8))
+    assert passes_profile(fresh, profile, rules, now)
+    assert not passes_profile(old, profile, rules, now)
+    assert passes_profile(make_posting(), profile, rules, now)  # sem data: não descarta
+    assert passes_profile(old, SearchProfile(levels=frozenset({Level.SENIOR})), rules, now)  # sem limite
+    assert not passes_profile(old, profile, rules, datetime(2026, 11, 20, 9, 0))  # "agora" sem fuso

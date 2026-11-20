@@ -2,6 +2,7 @@
 
 import hashlib
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
 
@@ -31,6 +32,7 @@ class Posting:
     team: str = ""
     workplace_type: str = ""  # "remote" | "hybrid" | "onsite" | "" (desconhecido)
     description: str = ""
+    published_at: datetime | None = None  # com fuso; None = a fonte não informa
 
     @property
     def key(self) -> str:

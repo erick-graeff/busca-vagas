@@ -1,5 +1,7 @@
 """Filtro determinístico de vagas. Funções puras, parametrizadas por FilterRules/SearchProfile."""
 
+from datetime import datetime, timedelta
+
 from busca_vagas.domain.levels import detect_levels
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
@@ -7,8 +9,13 @@ from busca_vagas.domain.rules import FilterRules, SearchProfile
 _NOT_REMOTE = {"hybrid", "onsite", "on-site"}
 
 
-def passes_profile(posting: Posting, profile: SearchProfile, rules: FilterRules) -> bool:
-    """País, modalidade e senioridade. Campos desconhecidos (vazios) não reprovam."""
+def passes_profile(
+    posting: Posting, profile: SearchProfile, rules: FilterRules, now: datetime | None = None
+) -> bool:
+    """Idade, país, modalidade e senioridade. Campos desconhecidos (vazios) não reprovam."""
+    if profile.max_age_days is not None and posting.published_at and now:
+        if _aware(now) - _aware(posting.published_at) > timedelta(days=profile.max_age_days):
+            return False
     if profile.countries and posting.country.upper() not in profile.countries:
         return False
     if profile.remote_only and posting.workplace_type.lower() in _NOT_REMOTE:
@@ -64,3 +71,8 @@ def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
 
 def rank(results: list[ScoredPosting]) -> list[ScoredPosting]:
     return sorted(results, key=lambda s: (-s.score, s.posting.title))
+
+
+def _aware(dt: datetime) -> datetime:
+    """Datas sem fuso são tratadas como hora local, para comparar com datas da fonte (UTC)."""
+    return dt if dt.tzinfo else dt.astimezone()

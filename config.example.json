@@ -5,7 +5,8 @@
     "title_bonus": 2,
     "title_include": [
       "developer", "desenvolvedor", "desenvolvedora", "engineer", "engenheiro", "software",
-      "backend", "back end", "fullstack", "full stack", "programmer"
+      "backend", "back end", "fullstack", "full stack", "programmer", "programador",
+      "programadora"
     ],
     "title_exclude": [
       "sales", "vendas", "recruiter", "designer", "product manager", "project manager",
@@ -56,6 +57,11 @@
     "pleno_ou_senior": {
       "levels": ["pleno", "senior"],
       "remote_only": true
+    },
+    "gupy_pleno_senior": {
+      "levels": ["pleno", "senior"],
+      "remote_only": true,
+      "max_age_days": 7
     }
   },
   "sources": [
@@ -63,6 +69,15 @@
       "type": "lever",
       "company": "ciandt",
       "profile": "senior_remoto_br"
+    },
+    {
+      "type": "gupy",
+      "terms": [
+        "python", "desenvolvedor python", "backend", "back-end", "django", "fastapi",
+        "engenheiro de software"
+      ],
+      "workplace_types": ["remote"],
+      "profile": "gupy_pleno_senior"
     }
   ],
   "match": {

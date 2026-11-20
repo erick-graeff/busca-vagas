@@ -18,7 +18,8 @@ class ConsoleNotifier:
         for r in report.results:
             p = r.posting
             new = " [NOVA]" if p.key in report.new_keys else ""
-            print(f"[{r.score:>3}] {p.title}  ({p.company} / {p.location}){new}", file=out)
+            where = " / ".join(x for x in (p.company, p.location) if x)
+            print(f"[{r.score:>3}] {p.title}  ({where}){new}", file=out)
             print(f"      match: {', '.join(r.matched)}", file=out)
             print(f"      {p.url}", file=out)
             if r.match:
