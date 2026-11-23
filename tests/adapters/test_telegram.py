@@ -66,8 +66,15 @@ def test_render_only_new_and_escapes_html():
     [msg] = notifier().render(report([a, b], new=[a]))
     assert "1 vagas novas" in msg
     assert "Dev &lt;Python&gt; &amp; AWS" in msg and "bom &lt;fit&gt;" in msg
-    assert "📋 Backend &lt;APIs&gt;" in msg and "🤖 80/100" in msg
+    assert "📋 Backend &lt;APIs&gt;" in msg and "💬 bom &lt;fit&gt;" in msg
+    assert "🤖 <b>IA 80/100</b> · filtro 30" in msg
+    assert "filtro <b>30</b>" not in msg  # b não é nova
     assert msg.count("<a href=") == 1
+
+
+def test_render_without_match_shows_only_filter_score():
+    [msg] = notifier().render(report([scored("a")]))
+    assert "filtro <b>30</b>" in msg and "IA" not in msg
 
 
 def test_render_nothing_new_sends_nothing():

@@ -115,15 +115,19 @@ class TelegramNotifier:
     def _format(r: ScoredPosting) -> str:
         p = r.posting
         where = " / ".join(x for x in (p.company, p.location) if x)
-        lines = [f'<b>[{r.score}]</b> <a href="{escape(p.url, quote=True)}">{escape(p.title)}</a>']
+        ai = r.match if r.match and r.match.ok else None
+        # nota da IA (aderência ao currículo, 0-100) e pontuação do filtro (palavras-chave) lado a lado
+        grade = f"🤖 <b>IA {ai.score}/100</b> · filtro {r.score}" if ai else f"filtro <b>{r.score}</b>"
+        lines = [grade, f'<a href="{escape(p.url, quote=True)}">{escape(p.title)}</a>']
         if where:
             lines.append(escape(where))
         if r.matched:
             lines.append(f"<i>{escape(', '.join(r.matched))}</i>")
-        if r.match and r.match.ok:
-            if r.match.job_summary:
-                lines.append(f"📋 {escape(_cut(r.match.job_summary, MAX_SUMMARY_LEN))}")
-            lines.append(f"🤖 {r.match.score}/100 · {escape(_cut(r.match.summary, MAX_SUMMARY_LEN))}")
+        if ai:
+            if ai.job_summary:
+                lines.append(f"📋 {escape(_cut(ai.job_summary, MAX_SUMMARY_LEN))}")
+            if ai.summary:
+                lines.append(f"💬 {escape(_cut(ai.summary, MAX_SUMMARY_LEN))}")
         return "\n".join(lines)
 
 

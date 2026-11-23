@@ -56,8 +56,9 @@ TELEGRAM_CHAT_ID=123456789
 ```
 
 Caminhos relativos da config são resolvidos a partir da pasta do arquivo, então o cron funciona
-de qualquer diretório. Uma vaga só é marcada como vista depois de avaliada com sucesso e
-notificada. Se a IA ou a notificação falhar, ela volta na próxima execução.
+de qualquer diretório. Uma vaga só é marcada como vista em execuções com `--notify`, depois de
+avaliada com sucesso e notificada: rodar à mão sem `--notify` não "consome" vagas que o cron
+ainda vai mandar. Se a IA ou a notificação falhar, ela volta na próxima execução.
 
 O cron não lê o `.bashrc`: defina no crontab o `PATH` (para achar o `opencode`) e as variáveis
 do Telegram.
@@ -204,7 +205,7 @@ As dependências apontam sempre para dentro: `adapters → application → domai
  [5] novas?         --new-only: descarta as já vistas
  [6] match IA       --match: prompt + currículo → LLMClient → JSON (com cache)
  [7] notify         --notify: notificadores de `notifiers` (vagas novas + falhas ainda não avisadas)
- [8] marcar vistas  só as avaliadas com sucesso e entregues
+ [8] marcar vistas  só com --notify, e só as avaliadas com sucesso e entregues
  [9] report         console + arquivo JSON (sempre), já com os avisos
 ```
 

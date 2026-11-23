@@ -38,18 +38,24 @@ def test_end_to_end_with_fixture(rules, profile, ciandt_postings):
 def test_new_only_and_seen_tracking(rules):
     store = InMemoryStore()
     first = [make_posting(id="1")]
-    assert len(service(rules, first, store=store).run(SearchRequest(new_only=True)).results) == 1
+    assert len(service(rules, first, store=store).run(SearchRequest(new_only=True, notify=True)).results) == 1
 
     both = [make_posting(id="1"), make_posting(id="2", url="u2")]
-    report = service(rules, both, store=store).run(SearchRequest(new_only=True))
+    report = service(rules, both, store=store).run(SearchRequest(new_only=True, notify=True))
     assert [r.posting.id for r in report.results] == ["2"]
     assert report.new_keys == {"fake:acme:2"}
     assert store.get("seen", "fake:acme:1") == {"first_seen": "2026-11-19T08:00:00"}
 
 
+def test_without_notify_nothing_is_marked_seen(rules):
+    store = InMemoryStore()
+    service(rules, [make_posting()], store=store).run(SearchRequest(new_only=True))
+    assert not store.data.get("seen")  # execução manual não consome as vagas do cron
+
+
 def test_without_new_only_reports_everything_but_flags_new(rules):
     store = InMemoryStore()
-    service(rules, [make_posting(id="1")], store=store).run(SearchRequest())
+    service(rules, [make_posting(id="1")], store=store).run(SearchRequest(notify=True))
     report = service(rules, [make_posting(id="1"), make_posting(id="2")], store=store).run(SearchRequest())
     assert len(report.results) == 2
     assert [r.posting.id for r in report.new_results] == ["2"]
@@ -58,7 +64,7 @@ def test_without_new_only_reports_everything_but_flags_new(rules):
 def test_failed_match_is_not_marked_seen(rules):
     store = InMemoryStore()
     report = service(rules, [make_posting()], store=store, llm=FakeLLM(fail=True)).run(
-        SearchRequest(match=True, new_only=True)
+        SearchRequest(match=True, new_only=True, notify=True)
     )
     assert report.results[0].match.error == "timeout"
     assert report.errors

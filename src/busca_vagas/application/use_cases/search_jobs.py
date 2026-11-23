@@ -110,8 +110,9 @@ class SearchJobsService:
             if delivered:
                 alerts.replace(current_issues, now)
 
-        # [8] marcar vistas (com match ativo, só as avaliadas com sucesso, para retentar as falhas)
-        if delivered:
+        # [8] marcar vistas: só com --notify (uma execução manual não "consome" vagas que o cron
+        # ainda vai notificar) e, com match ativo, só as avaliadas com sucesso, para retentar as falhas
+        if request.notify and delivered:
             for r in results:
                 if r.posting.key in new_keys and (r.match is None or r.match.ok):
                     self._store.set(SEEN_NAMESPACE, r.posting.key, {"first_seen": now.isoformat()})
