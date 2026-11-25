@@ -163,6 +163,20 @@ class NotifierConfig(_Open):
     type: str = Field(description="Tipo do notificador. Disponíveis: 'telegram'.")
 
 
+class SkillsConfig(_Strict):
+    """Mapa de habilidades (`busca-vagas skills`), montado com as vagas notificadas e avaliadas
+    pela IA. A prioridade usa `priority_score` (0-100): cada vaga soma 2 se a habilidade é
+    obrigatória e 1 se é desejável, sobre o máximo possível (2 x número de vagas)."""
+
+    high: int = Field(40, ge=0, le=100, description="priority_score mínimo para prioridade 'alta'.")
+    medium: int = Field(20, ge=0, le=100, description="priority_score mínimo para prioridade 'média'.")
+    aliases: dict[str, str] = Field(
+        {},
+        description="Junta variações de nome numa só habilidade, ex.: {'Amazon Web Services': 'AWS', "
+        "'Postgres': 'PostgreSQL'}. Maiúsculas e acentos já são ignorados.",
+    )
+
+
 class AppConfig(_Strict):
     """Configuração do busca-vagas. Caminhos relativos são resolvidos a partir da pasta do arquivo."""
 
@@ -179,6 +193,7 @@ class AppConfig(_Strict):
     match: MatchConfig | None = None
     output: OutputConfig = OutputConfig()
     notifiers: list[NotifierConfig] = Field([], description="Notificadores acionados com --notify.")
+    skills: SkillsConfig = SkillsConfig()
 
     @model_validator(mode="after")
     def _profiles_exist(self) -> "AppConfig":

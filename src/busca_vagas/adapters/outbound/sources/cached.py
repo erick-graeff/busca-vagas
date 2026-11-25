@@ -34,6 +34,16 @@ class CachedSource:
         return postings
 
 
+def cached_postings(store: KeyValueStore) -> dict[str, Posting]:
+    """Todas as vagas guardadas no cache das fontes, por Posting.key."""
+    found: dict[str, Posting] = {}
+    for entry in store.items(NAMESPACE).values():
+        for data in entry.get("postings", []):
+            posting = _load(data)
+            found.setdefault(posting.key, posting)
+    return found
+
+
 def _dump(posting: Posting) -> dict:
     data = asdict(posting)
     if posting.published_at:

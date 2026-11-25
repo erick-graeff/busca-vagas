@@ -1,4 +1,5 @@
-"""Pipeline de busca: fetch → dedupe → perfil → regras → novas? → match → notify → marcar vistas → report."""
+"""Pipeline: fetch → dedupe → perfil → regras → novas? → match → notify → marcar vistas e
+mapa de habilidades → report."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from busca_vagas.application.ports.sources import JobSource, SourceError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
+from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.domain.filtering import passes_profile, rank, score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
@@ -35,6 +37,7 @@ class SearchJobsService:
         reporters: Sequence[Notifier] = (),  # sempre acionados (console, arquivo)
         notifiers: Sequence[Notifier] = (),  # só com request.notify (Telegram...)
         matcher: MatchJobs | None = None,
+        catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
         clock: Callable[[], datetime] = datetime.now,
     ):
         self._sources = sources
@@ -43,6 +46,7 @@ class SearchJobsService:
         self._reporters = reporters
         self._notifiers = notifiers
         self._matcher = matcher
+        self._catalog = catalog
         self._clock = clock
 
     def run(self, request: SearchRequest) -> SearchReport:
@@ -113,9 +117,13 @@ class SearchJobsService:
         # [8] marcar vistas: só com --notify (uma execução manual não "consome" vagas que o cron
         # ainda vai notificar) e, com match ativo, só as avaliadas com sucesso, para retentar as falhas
         if request.notify and delivered:
-            for r in results:
-                if r.posting.key in new_keys and (r.match is None or r.match.ok):
-                    self._store.set(SEEN_NAMESPACE, r.posting.key, {"first_seen": now.isoformat()})
+            marked = [r for r in results if r.posting.key in new_keys and (r.match is None or r.match.ok)]
+            for r in marked:
+                self._store.set(SEEN_NAMESPACE, r.posting.key, {"first_seen": now.isoformat()})
+                if self._catalog:
+                    self._catalog.record(r)
+            if self._catalog and marked:  # habilidades e prioridades recalculadas com as vagas novas
+                self._catalog.rebuild()
 
         # [9] report (console, arquivo), já com eventuais erros de notificação
         for reporter in self._reporters:

@@ -11,13 +11,14 @@ from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
 from busca_vagas.adapters.outbound.notifiers.json_file import JsonFileNotifier
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
-from busca_vagas.adapters.outbound.sources.cached import CachedSource
+from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier
 from busca_vagas.application.use_cases.alerts import AlertFailure
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
-from busca_vagas.application.use_cases.search_jobs import SearchJobsService, SourceSpec
-from busca_vagas.config.loader import ConfigError, to_profile, to_rules
+from busca_vagas.application.use_cases.search_jobs import SEEN_NAMESPACE, SearchJobsService, SourceSpec
+from busca_vagas.application.use_cases.skills import SkillsCatalog
+from busca_vagas.config.loader import ConfigError, to_profile, to_rules, to_skill_settings
 from busca_vagas.config.schema import AppConfig, MatchConfig
 
 
@@ -88,7 +89,27 @@ def build_search(
         reporters=reporters,
         notifiers=notifiers,
         matcher=_build_matcher(config.match, store, model) if match else None,
+        catalog=build_catalog(config),
     )
+
+
+DB_DIR = "db"  # "banco" em JSON: data/db/<tabela>.json
+
+
+def build_catalog(config: AppConfig) -> SkillsCatalog:
+    return SkillsCatalog(JsonStore(config.data_dir / DB_DIR), to_skill_settings(config.skills))
+
+
+def build_reprocess(config: AppConfig, model: str | None = None):
+    """Para `skills --reprocess`: o catálogo, as vagas já vistas que ainda estão no cache, as que
+    sumiram do cache, as regras do filtro e o matcher."""
+    store = JsonStore(config.data_dir)
+    seen = store.items(SEEN_NAMESPACE)
+    cached = cached_postings(store)
+    postings = [cached[k] for k in seen if k in cached]
+    missing = [k for k in seen if k not in cached]
+    rules = to_rules(config.filter, config.levels)
+    return build_catalog(config), postings, missing, rules, _build_matcher(config.match, store, model)
 
 
 def build_failure_alert(config: AppConfig | None, config_path: Path) -> AlertFailure | None:

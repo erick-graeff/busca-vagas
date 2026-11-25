@@ -10,6 +10,7 @@ from busca_vagas.config.schema import (
     FilterConfig,
     LevelsConfig,
     ProfileConfig,
+    SkillsConfig,
 )
 from busca_vagas.domain.models import Level
 from busca_vagas.domain.rules import (
@@ -19,6 +20,7 @@ from busca_vagas.domain.rules import (
     SearchProfile,
     word_pattern,
 )
+from busca_vagas.domain.skills import SkillSettings
 
 
 class ConfigError(Exception):
@@ -86,3 +88,7 @@ def to_profile(profile_cfg: ProfileConfig) -> SearchProfile:
         accept_unspecified_level=profile_cfg.accept_unspecified_level,
         max_age_days=profile_cfg.max_age_days,
     )
+
+
+def to_skill_settings(cfg: SkillsConfig) -> SkillSettings:
+    return SkillSettings(high=cfg.high, medium=cfg.medium, aliases=dict(cfg.aliases))

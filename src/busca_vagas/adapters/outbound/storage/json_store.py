@@ -27,9 +27,19 @@ class JsonStore:
     def has(self, namespace: str, key: str) -> bool:
         return key in self._load(namespace)
 
+    def items(self, namespace: str) -> dict[str, Any]:
+        return dict(self._load(namespace))
+
     def set(self, namespace: str, key: str, value: Any) -> None:
+        self._load(namespace)[key] = value
+        self._save(namespace)
+
+    def delete(self, namespace: str, key: str) -> None:
+        if self._load(namespace).pop(key, None) is not None:
+            self._save(namespace)
+
+    def _save(self, namespace: str) -> None:
         data = self._load(namespace)
-        data[key] = value
         self._dir.mkdir(parents=True, exist_ok=True)
         # escrita atômica: um cron interrompido não corrompe o arquivo
         fd, tmp = tempfile.mkstemp(dir=self._dir, prefix=f".{namespace}.", suffix=".tmp")

@@ -96,5 +96,14 @@
       "only_new": true,
       "max_results": 20
     }
-  ]
+  ],
+  "skills": {
+    "high": 40,
+    "medium": 20,
+    "aliases": {
+      "Amazon Web Services": "AWS",
+      "REST APIs": "APIs REST",
+      "Prompt engineering": "Engenharia de prompts"
+    }
+  }
 }

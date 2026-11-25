@@ -339,6 +339,39 @@
       "title": "ProfileConfig",
       "type": "object"
     },
+    "SkillsConfig": {
+      "additionalProperties": false,
+      "description": "Mapa de habilidades (`busca-vagas skills`), montado com as vagas notificadas e avaliadas\npela IA. A prioridade usa `priority_score` (0-100): cada vaga soma 2 se a habilidade é\nobrigatória e 1 se é desejável, sobre o máximo possível (2 x número de vagas).",
+      "properties": {
+        "high": {
+          "default": 40,
+          "description": "priority_score mínimo para prioridade 'alta'.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "High",
+          "type": "integer"
+        },
+        "medium": {
+          "default": 20,
+          "description": "priority_score mínimo para prioridade 'média'.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Medium",
+          "type": "integer"
+        },
+        "aliases": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Junta variações de nome numa só habilidade, ex.: {'Amazon Web Services': 'AWS', 'Postgres': 'PostgreSQL'}. Maiúsculas e acentos já são ignorados.",
+          "title": "Aliases",
+          "type": "object"
+        }
+      },
+      "title": "SkillsConfig",
+      "type": "object"
+    },
     "SourceConfig": {
       "additionalProperties": true,
       "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no portal.gupy.io, ex.: [\"python\", \"backend\"]; cada uma traz\nas 12 vagas mais recentes), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"),\n`timeout` (s, padrão 30).",
@@ -473,6 +506,14 @@
       },
       "title": "Notifiers",
       "type": "array"
+    },
+    "skills": {
+      "$ref": "#/$defs/SkillsConfig",
+      "default": {
+        "high": 40,
+        "medium": 20,
+        "aliases": {}
+      }
     }
   },
   "required": [

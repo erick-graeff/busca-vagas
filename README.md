@@ -117,6 +117,35 @@ As vagas chegam por um **bot** no seu chat privado com ele.
 Sem vagas novas e sem avisos, nada é enviado. Para testar com vagas que você já viu, rode uma
 vez com `"only_new": false`.
 
+### Mapa de habilidades
+
+Cada vaga notificada (com `--match --notify`) é gravada num "banco" em JSON, com as
+habilidades que a IA extraiu da descrição. A cada vaga nova, a tabela de habilidades é
+recalculada. Ela serve para montar um plano de estudos e, no futuro, uma UI:
+
+| Arquivo                | Uma linha por      | Conteúdo                                                              |
+| ---------------------- | ------------------ | --------------------------------------------------------------------- |
+| `data/db/postings.json`| vaga notificada    | dados da vaga, nota do filtro, avaliação da IA e habilidades pedidas  |
+| `data/db/skills.json`  | habilidade         | vagas que a pedem, `priority`, `priority_score`, `known`, `known_source` |
+
+- **`priority`** (`alta`, `média`, `baixa`) mede a demanda: cada vaga soma 2 se a habilidade é
+  obrigatória e 1 se é desejável, sobre o máximo possível (`priority_score`, de 0 a 100). Os
+  limiares ficam em `skills.high` e `skills.medium` na config (padrão 40 e 20).
+- **`known`** diz se você já domina a habilidade. Começa com a avaliação da IA (pela maioria das
+  vagas, comparando com o currículo; `known_source: "ia"`) e passa a valer o que você marcar
+  (`known_source: "voce"`), que nunca é sobrescrito. O campo `notes` também é preservado.
+
+```bash
+uv run busca-vagas skills                      # da maior prioridade para a menor
+uv run busca-vagas skills --dont-know Kafka    # marca à mão (--know, --reset volta para a IA)
+uv run busca-vagas skills --json               # a tabela inteira, para outra ferramenta ou IA
+uv run busca-vagas skills --reprocess          # reavalia com IA as vagas já vistas (ex.: prompt novo)
+```
+
+Na listagem, `←` marca o que estudar primeiro: prioridade alta ou média que você não domina.
+Se a IA usar nomes diferentes para a mesma coisa, junte-os em `skills.aliases`, ex.:
+`{"Amazon Web Services": "AWS"}` (maiúsculas e acentos já são ignorados).
+
 ## Configuração
 
 Tudo fica no `config.json`. O [`config.example.json`](config.example.json) é um ponto de
@@ -158,6 +187,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
 | `notifiers`            | Acionados com `--notify`.                                                  |
+| `skills`               | Mapa de habilidades: `high`, `medium` (limiares da prioridade) e `aliases`. |
 
 Os termos são palavras inteiras, sem diferenciar maiúsculas: `sql` não casa em "NoSQL", `java`
 não casa em "JavaScript".
@@ -205,7 +235,8 @@ As dependências apontam sempre para dentro: `adapters → application → domai
  [5] novas?         --new-only: descarta as já vistas
  [6] match IA       --match: prompt + currículo → LLMClient → JSON (com cache)
  [7] notify         --notify: notificadores de `notifiers` (vagas novas + falhas ainda não avisadas)
- [8] marcar vistas  só com --notify, e só as avaliadas com sucesso e entregues
+ [8] marcar vistas  só com --notify, e só as avaliadas com sucesso e entregues;
+                    grava as vagas em data/db e recalcula o mapa de habilidades
  [9] report         console + arquivo JSON (sempre), já com os avisos
 ```
 
@@ -216,7 +247,7 @@ src/busca_vagas/
 ├── domain/                  # entidades e regras puras (sem I/O)
 ├── application/
 │   ├── ports/               # interfaces: inbound, sources, llm, storage, notifier
-│   └── use_cases/           # search_jobs (pipeline), match_jobs
+│   └── use_cases/           # search_jobs (pipeline), match_jobs, skills (mapa de habilidades)
 ├── adapters/
 │   ├── inbound/cli.py
 │   └── outbound/            # sources/, llm/, storage/, notifiers/ (cada um com registro)

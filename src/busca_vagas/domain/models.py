@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from busca_vagas.domain.skills import SkillRequirement
+
 
 class Level(StrEnum):
     JUNIOR = "junior"
@@ -62,6 +64,7 @@ class MatchResult:
     summary: str = ""  # avaliação da aderência
     strengths: list[str] = field(default_factory=list)
     gaps: list[str] = field(default_factory=list)
+    skills: list[SkillRequirement] = field(default_factory=list)  # habilidades que a vaga pede
     raw: str = ""  # resposta original (útil para depurar o prompt)
     error: str = ""
 

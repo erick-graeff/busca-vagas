@@ -18,17 +18,21 @@ EXIT_PARTIAL = 2  # executou, mas houve falhas não fatais (fonte fora do ar, er
 EXIT_UNEXPECTED = 3  # bug: exceção não tratada (o traceback vai para o stderr)
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="busca-vagas", description="Busca e filtra vagas de emprego")
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    run = sub.add_parser("run", help="busca, filtra e (opcionalmente) avalia vagas com IA")
-    run.add_argument(
+def _add_config(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "--config",
         type=Path,
         default=Path(os.environ.get("BUSCA_VAGAS_CONFIG", DEFAULT_CONFIG)),
         help=f"arquivo de configuração (padrão: $BUSCA_VAGAS_CONFIG ou ./{DEFAULT_CONFIG})",
     )
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="busca-vagas", description="Busca e filtra vagas de emprego")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="busca, filtra e (opcionalmente) avalia vagas com IA")
+    _add_config(run)
     run.add_argument("--refresh", action="store_true", help="ignora o cache e consulta as fontes")
     run.add_argument("--new-only", action="store_true", help="só vagas ainda não vistas")
     run.add_argument("--match", action="store_true", help="avalia as vagas filtradas com IA")
@@ -39,6 +43,27 @@ def _parser() -> argparse.ArgumentParser:
         help="aciona os notificadores de 'notifiers' (vagas novas, falhas e erros graves)",
     )
     sub.add_parser("schema", help="imprime o JSON Schema da configuração (config.schema.json)")
+
+    skills = sub.add_parser(
+        "skills",
+        help="mapa de habilidades das vagas notificadas: prioridade de estudo e se você já domina",
+        description="Lista as habilidades pedidas nas vagas notificadas (data/db/skills.json), da "
+        "maior prioridade para a menor. '←' marca prioridade alta/média que você ainda não domina.",
+    )
+    _add_config(skills)
+    skills.add_argument(
+        "--reprocess", action="store_true", help="reavalia com IA as vagas já vistas que estão no cache"
+    )
+    skills.add_argument("--model", help="sobrescreve o modelo de IA da configuração (com --reprocess)")
+    skills.add_argument("--know", action="append", default=[], metavar="NOME", help="marca que você domina")
+    skills.add_argument(
+        "--dont-know", action="append", default=[], metavar="NOME", help="marca que você ainda não domina"
+    )
+    skills.add_argument(
+        "--reset", action="append", default=[], metavar="NOME", help="volta a usar a avaliação da IA"
+    )
+    skills.add_argument("--limit", type=int, default=40, help="quantas listar (padrão 40; 0 = todas)")
+    skills.add_argument("--json", action="store_true", help="imprime a tabela em JSON")
     return parser
 
 
@@ -51,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(json_schema(), indent=2, ensure_ascii=False))
         return EXIT_OK
+    if args.command == "skills":
+        return _skills(args)
 
     # com saída redirecionada (cron), mantém stdout e stderr na ordem certa no log
     for stream in (sys.stdout, sys.stderr):
@@ -92,6 +119,68 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         code,
         f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos",
     )
+
+
+def _skills(args: argparse.Namespace) -> int:
+    import json
+
+    from busca_vagas.bootstrap import build_catalog, build_reprocess
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    try:
+        config = load_config(args.config)
+        if args.reprocess:
+            catalog, postings, missing, rules, matcher = build_reprocess(config, args.model)
+            print(f"reavaliando {len(postings)} vagas com IA (pode levar alguns minutos)...", file=sys.stderr)
+            done, failed = catalog.reprocess(postings, rules, matcher)
+            print(f"{len(done)} reavaliadas, {len(failed)} falhas", file=sys.stderr)
+            for f in failed:
+                print(f"  falha: {f}", file=sys.stderr)
+            if missing:
+                print(f"{len(missing)} vagas vistas já saíram do cache e ficaram de fora", file=sys.stderr)
+        else:
+            catalog = build_catalog(config)
+            catalog.rebuild()  # sem IA: aplica mudanças da config (aliases, limiares)
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+
+    marks = [(n, True) for n in args.know] + [(n, False) for n in args.dont_know]
+    marks += [(n, None) for n in args.reset]
+    for name, known in marks:
+        try:
+            row = catalog.set_known(name, known)
+            print(f"{row['name']}: {_known_label(row)}", file=sys.stderr)
+        except KeyError:
+            print(f"erro: habilidade '{name}' não encontrada (veja `busca-vagas skills`)", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+
+    rows = catalog.skills()
+    if args.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return EXIT_OK
+    if not rows:
+        print("nenhuma habilidade ainda: elas vêm das vagas notificadas com --match --notify")
+        print("(para as vagas já vistas: busca-vagas skills --reprocess)")
+        return EXIT_OK
+    shown = rows[: args.limit] if args.limit > 0 else rows
+    print(f"{'prioridade':<10} {'nota':>4}  {'domina':<12} {'vagas':>5} {'obrig/desej':>11}  habilidade")
+    for r in shown:
+        flag = " ←" if r["priority"] != "baixa" and r.get("known") is False else ""
+        print(
+            f"{r['priority']:<10} {r['priority_score']:>4}  {_known_label(r):<12} {len(r['postings']):>5} "
+            f"{r['required_in']:>5}/{r['optional_in']:<5}  {r['name']}{flag}"
+        )
+    total = len(catalog.postings())
+    more = f" (mostrando {len(shown)}; --limit 0 lista todas)" if len(shown) < len(rows) else ""
+    print(f"\n{len(rows)} habilidades em {total} vagas{more} · ← = prioridade alta/média que você não domina")
+    return EXIT_OK
+
+
+def _known_label(row: dict) -> str:
+    known = {True: "sim", False: "não", None: "?"}[row.get("known")]
+    source = {"ia": " (ia)", "voce": " (você)"}.get(row.get("known_source") or "", "")
+    return known + source
 
 
 def _alert(args: argparse.Namespace, config, issue: Issue) -> None:

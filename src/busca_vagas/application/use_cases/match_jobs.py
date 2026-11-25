@@ -8,6 +8,7 @@ from dataclasses import asdict
 from busca_vagas.application.ports.llm import LLMClient, LLMError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.domain.models import MatchResult, Posting
+from busca_vagas.domain.skills import SkillRequirement
 
 CACHE_NAMESPACE = "match"
 
@@ -43,8 +44,33 @@ def parse_response(raw: str) -> MatchResult:
         summary=data.get("summary", ""),
         strengths=data.get("strengths", []),
         gaps=data.get("gaps", []),
+        skills=parse_skills(data.get("skills")),
         raw=raw,
     )
+
+
+def parse_skills(items) -> list[SkillRequirement]:
+    """Aceita [{"name", "required", "candidate_has"}] ou ["nome"]; ignora itens malformados."""
+    skills = []
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, str):
+            item = {"name": item}
+        if not isinstance(item, dict) or not isinstance(name := item.get("name"), str) or not name.strip():
+            continue
+        has = item.get("candidate_has")
+        skills.append(
+            SkillRequirement(
+                name=name.strip(),
+                required=item.get("required") is not False,
+                candidate_has=has if isinstance(has, bool) else None,
+            )
+        )
+    return skills
+
+
+def result_from_dict(data: dict) -> MatchResult:
+    """Reconstrói um MatchResult salvo com asdict (cache)."""
+    return MatchResult(**{**data, "skills": parse_skills(data.get("skills"))})
 
 
 class MatchJobs:
@@ -59,7 +85,7 @@ class MatchJobs:
         # A chave inclui modelo + prompt completo: mudar prompt, currículo ou vaga reavalia.
         key = hashlib.sha256(f"{self._llm.model_id}\n{prompt}".encode()).hexdigest()
         if (cached := self._store.get(CACHE_NAMESPACE, key)) is not None:
-            return MatchResult(**cached)
+            return result_from_dict(cached)
         try:
             result = parse_response(self._llm.complete(prompt))
         except LLMError as e:

@@ -54,6 +54,12 @@ class InMemoryStore:
     def has(self, namespace: str, key: str) -> bool:
         return key in self.data.get(namespace, {})
 
+    def delete(self, namespace: str, key: str) -> None:
+        self.data.get(namespace, {}).pop(key, None)
+
+    def items(self, namespace: str) -> dict[str, Any]:
+        return dict(self.data.get(namespace, {}))
+
 
 class FakeNotifier:
     def __init__(self):
