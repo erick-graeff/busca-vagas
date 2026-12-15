@@ -159,3 +159,25 @@ def test_alert_failure_dedupes_and_needs_delivery():
     assert alert.alert(issue) is True and alert.alert(issue) is False
     assert notifier.reports[0].issues_to_alert == [issue] and notifier.reports[0].results == []
     assert AlertState(store).diff([]) == ([], ["configuração"])  # a próxima busca boa avisa que resolveu
+
+
+def test_non_critical_notifier_failure_still_marks_seen(rules):
+    from busca_vagas.application.ports.notifier import NotifierError
+
+    class Optional:
+        critical = False
+
+        def notify(self, report):
+            raise NotifierError("notion fora do ar")
+
+    store = InMemoryStore()
+    svc = SearchJobsService(
+        sources=[SourceSpec(FakeSource([make_posting()]), PROFILE)],
+        rules=rules,
+        store=store,
+        notifiers=[Optional(), FakeNotifier()],
+        clock=lambda: datetime(2026, 11, 19, 8, 0),
+    )
+    report = svc.run(SearchRequest(new_only=True, notify=True))
+    assert store.get("seen", "fake:acme:1")  # o Telegram não reenvia no próximo cron
+    assert any("notion fora do ar" in str(e) for e in report.errors)

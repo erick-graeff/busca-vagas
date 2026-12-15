@@ -16,7 +16,7 @@ def passes_profile(
     if profile.max_age_days is not None and posting.published_at and now:
         if _aware(now) - _aware(posting.published_at) > timedelta(days=profile.max_age_days):
             return False
-    if profile.countries and posting.country.upper() not in profile.countries:
+    if profile.countries and posting.country and posting.country.upper() not in profile.countries:
         return False
     if profile.remote_only and posting.workplace_type.lower() in _NOT_REMOTE:
         return False

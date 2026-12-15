@@ -1,0 +1,50 @@
+{
+ "list": {
+  "tenantName": "Dock",
+  "jobsPage": [
+   {
+    "careerPageIds": [
+     "default"
+    ],
+    "careerPageId": "default",
+    "displayName": " Líder / Coordenador de Monitoramento",
+    "jobId": "26334994-10b6-4f20-9682-b3dee6fe8fe8",
+    "status": "published",
+    "workplaceType": "On-site",
+    "location": "Barueri, SP, BR"
+   },
+   {
+    "careerPageId": "default",
+    "careerPageIds": [
+     "default"
+    ],
+    "displayName": "Account Manager",
+    "jobId": "d7c5ed26-d3cd-47ee-b1fc-72ad3ed128ad",
+    "status": "published",
+    "workplaceType": "Hybrid",
+    "location": "Barueri, SP, BR"
+   },
+   {
+    "careerPageIds": [
+     "default"
+    ],
+    "careerPageId": "default",
+    "displayName": "Analista de Dados Pleno",
+    "jobId": "027b5930-399a-460c-8348-694aa53358e2",
+    "status": "published",
+    "workplaceType": "Hybrid",
+    "location": "Barueri, SP, BR"
+   }
+  ]
+ },
+ "detail": {
+  "tenantName": "Dock",
+  "description": "<p><strong style=\"background-color: transparent; color: rgb(74, 74, 74);\">Quem &eacute; a Dock?</strong></p>\n<p><span style=\"background-color: transparent; color: rgb(74, 74, 74);\">H&aacute; mais de 20 anos, cumprimos a miss&atilde;o de democratizar o acesso a servi&ccedil;os financeiros, tornando experi&ecirc;ncias financeiras mais simples e acess&iacute;veis.</span></p>\n<p><span style=\"background-color: transparent; color: rgb(74, 74, 74);\">Somos um time de pessoas obstinadas, que acreditam na tecnologia e nos servi&ccedil;os como os principais facilitadores para a evolu&ccedil;&atilde;o de nossos clientes e a transforma&ccedil;&atilde;o do papel das finan&ccedil;as.</span></p>\n<p><span style=\"background-color: transparent; color: rgb(74, 74, 74);\">Atuando em 11 localidades pela Am&eacute;rica Latina, trabalhamos sob o prop&oacute;sito de desmaterializar o universo financeiro para impulsionar a sociedade.</span></p>\n<p><strong style=\"background-color: transparent; color: rgb(74, 74, 74);\">Como &eacute; o nosso time de Monitoramento?&nbsp;</strong></p>\n<p>Com o modelo de infraestrutura modular da Dock, conectamos milh&otilde;es de transa&ccedil;&otilde;es e vidas todos os dias. Pa",
+  "displayName": " Líder / Coordenador de Monitoramento",
+  "jobId": "26334994-10b6-4f20-9682-b3dee6fe8fe8",
+  "publishedAt": "2026-11-30T15:30:31.858Z",
+  "status": "published",
+  "workplaceType": "On-site",
+  "location": "Barueri, SP, BR"
+ }
+}

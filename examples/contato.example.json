@@ -1,0 +1,10 @@
+{
+  "name": "Fulana de Tal",
+  "email": "fulana@example.com",
+  "phone": "+55 11 90000-0000",
+  "location": "São Paulo - SP",
+  "links": [
+    {"label": "linkedin.com/in/fulana", "url": "https://www.linkedin.com/in/fulana/"},
+    {"label": "github.com/fulana", "url": "https://github.com/fulana"}
+  ]
+}

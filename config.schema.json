@@ -1,6 +1,78 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "CvConfig": {
+      "additionalProperties": false,
+      "description": "Currículo adaptado por vaga (`busca-vagas cv`). Usa o backend de IA da seção `match`.",
+      "properties": {
+        "base": {
+          "additionalProperties": {
+            "format": "path",
+            "type": "string"
+          },
+          "description": "Currículo base em Markdown, por idioma, ex.: {'pt': 'curriculo/base.pt.md', 'en': 'curriculo/base.en.md'}. Formato: '# Título', '## Seção', '### Cargo | Empresa | Período', '- item'. SEM dados de contato: ele é enviado para a IA.",
+          "minProperties": 1,
+          "title": "Base",
+          "type": "object"
+        },
+        "contact": {
+          "description": "JSON com o cabeçalho, que nunca vai para a IA: {'name', 'email', 'phone', 'location', 'links': [{'label', 'url'}]}.",
+          "format": "path",
+          "title": "Contact",
+          "type": "string"
+        },
+        "mask": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Termos trocados por marcadores antes de ir para a IA e restaurados depois, ex.: {'Nome do Empregador': 'EMPRESA_A'}.",
+          "title": "Mask",
+          "type": "object"
+        },
+        "output_dir": {
+          "default": "data/cv",
+          "description": "Onde gravar .md, .html e .pdf.",
+          "format": "path",
+          "title": "Output Dir",
+          "type": "string"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Template HTML próprio ({{lang}}, {{title}}, {{header}}, {{body}}). Vazio = padrão.",
+          "title": "Template"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Prompt próprio. Vazio = prompt padrão do pacote.",
+          "title": "Prompt"
+        }
+      },
+      "required": [
+        "base",
+        "contact"
+      ],
+      "title": "CvConfig",
+      "type": "object"
+    },
     "FilterConfig": {
       "additionalProperties": false,
       "description": "Filtro determinístico (sem IA): decide quais vagas passam e a pontuação de cada uma.",
@@ -243,10 +315,10 @@
     },
     "NotifierConfig": {
       "additionalProperties": true,
-      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).",
+      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).\n\nnotion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou\n`jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);\n`only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).\nTambém é o destino do `cv --notion`.",
       "properties": {
         "type": {
-          "description": "Tipo do notificador. Disponíveis: 'telegram'.",
+          "description": "Tipo do notificador. Disponíveis: 'telegram', 'notion'.",
           "title": "Type",
           "type": "string"
         }
@@ -374,10 +446,10 @@
     },
     "SourceConfig": {
       "additionalProperties": true,
-      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no portal.gupy.io, ex.: [\"python\", \"backend\"]; cada uma traz\nas 12 vagas mais recentes), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"),\n`timeout` (s, padrão 30).",
+      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: [\"python\",\n\"backend\"]), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"), `state` (opcional,\nex.: \"Santa Catarina\"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),\n`since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),\n`timeout` (s, padrão 30).\ngreenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.\nashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.\nsmartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:\n\"br\"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),\n`max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.\ninhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.",
       "properties": {
         "type": {
-          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy'.",
+          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', 'smartrecruiters', 'inhire'.",
           "title": "Type",
           "type": "string"
         },
@@ -484,6 +556,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/MatchConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cv": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CvConfig"
         },
         {
           "type": "null"

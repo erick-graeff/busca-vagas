@@ -77,7 +77,30 @@
         "engenheiro de software"
       ],
       "workplace_types": ["remote"],
+      "since_days": 7,
       "profile": "gupy_pleno_senior"
+    },
+    {
+      "type": "greenhouse",
+      "company": "ebanx",
+      "profile": "pleno_ou_senior"
+    },
+    {
+      "type": "ashby",
+      "company": "nubank",
+      "profile": "pleno_ou_senior"
+    },
+    {
+      "type": "smartrecruiters",
+      "company": "BoschGroup",
+      "country": "br",
+      "query": "software",
+      "profile": "pleno_ou_senior"
+    },
+    {
+      "type": "inhire",
+      "company": "dock",
+      "profile": "pleno_ou_senior"
     }
   ],
   "match": {
@@ -85,6 +108,17 @@
     "model": "opencode/deepseek-v4.1-flash-free",
     "timeout": 180,
     "resume": "curriculo.md"
+  },
+  "cv": {
+    "base": {
+      "pt": "curriculo/base.pt.md",
+      "en": "curriculo/base.en.md"
+    },
+    "contact": "curriculo/contato.json",
+    "mask": {
+      "Empresa Exemplo": "EMPRESA_A"
+    },
+    "output_dir": "data/cv"
   },
   "output": {
     "console": true,

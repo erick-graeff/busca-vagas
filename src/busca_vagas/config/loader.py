@@ -55,6 +55,12 @@ def _resolve_paths(config: AppConfig, base: Path) -> AppConfig:
     if config.match:
         config.match.resume = resolve(config.match.resume)
         config.match.prompt = resolve(config.match.prompt)
+    if config.cv:
+        config.cv.base = {lang: resolve(path) for lang, path in config.cv.base.items()}
+        config.cv.contact = resolve(config.cv.contact)
+        config.cv.output_dir = resolve(config.cv.output_dir)
+        config.cv.template = resolve(config.cv.template)
+        config.cv.prompt = resolve(config.cv.prompt)
     return config
 
 

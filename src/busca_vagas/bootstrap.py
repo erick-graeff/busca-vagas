@@ -10,14 +10,17 @@ from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
 from busca_vagas.adapters.outbound.notifiers.json_file import JsonFileNotifier
+from busca_vagas.adapters.outbound.notion import NotionClient, NotionResumePublisher
+from busca_vagas.adapters.outbound.resume.html_pdf import HtmlPdfRenderer
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
-from busca_vagas.application.ports.notifier import Notifier
+from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.search_jobs import SEEN_NAMESPACE, SearchJobsService, SourceSpec
 from busca_vagas.application.use_cases.skills import SkillsCatalog
+from busca_vagas.application.use_cases.tailor_resume import TailorResume
 from busca_vagas.config.loader import ConfigError, to_profile, to_rules, to_skill_settings
 from busca_vagas.config.schema import AppConfig, MatchConfig
 
@@ -29,21 +32,28 @@ def _registered(registry: dict, kind: str, type_: str):
     return registry[type_]
 
 
+def _build_llm(cfg: MatchConfig, model: str | None):
+    options = cfg.options
+    if model:
+        options["model"] = model
+    return _registered(LLM_BACKENDS, "backend de IA", cfg.backend)(options)
+
+
+def _prompt(custom: Path | None, default: str) -> str:
+    if custom:
+        if not custom.exists():
+            raise ConfigError(f"prompt não encontrado: {custom}")
+        return custom.read_text(encoding="utf-8")
+    return resources.files("busca_vagas.prompts").joinpath(default).read_text("utf-8")
+
+
 def _build_matcher(cfg: MatchConfig | None, store: JsonStore, model: str | None) -> MatchJobs:
     if cfg is None:
         raise ConfigError("--match exige a seção 'match' na configuração")
     if not cfg.resume.exists():
         raise ConfigError(f"currículo não encontrado: {cfg.resume}")
-    options = cfg.options
-    if model:
-        options["model"] = model
-    llm = _registered(LLM_BACKENDS, "backend de IA", cfg.backend)(options)
-    if cfg.prompt:
-        if not cfg.prompt.exists():
-            raise ConfigError(f"prompt não encontrado: {cfg.prompt}")
-        template = cfg.prompt.read_text(encoding="utf-8")
-    else:
-        template = resources.files("busca_vagas.prompts").joinpath("match.md").read_text("utf-8")
+    llm = _build_llm(cfg, model)
+    template = _prompt(cfg.prompt, "match.md")
     return MatchJobs(llm, store, template, cfg.resume.read_text(encoding="utf-8"))
 
 
@@ -128,7 +138,63 @@ def build_failure_alert(config: AppConfig | None, config_path: Path) -> AlertFai
         if factory is None:
             continue
         try:
-            notifiers.append(factory(options))
+            notifier = factory(options)
         except ValueError:  # faltam credenciais: não dá para usar este
             continue
+        if sends_alerts(notifier):
+            notifiers.append(notifier)
     return AlertFailure(notifiers, JsonStore(data_dir)) if notifiers else None
+
+
+def build_tailor(
+    config: AppConfig, *, model: str | None = None, pdf: bool = True, notion: bool = False
+) -> TailorResume:
+    """Para `busca-vagas cv`: currículo base, IA (da seção `match`), renderizador e checagem."""
+    cv = config.cv
+    if cv is None:
+        raise ConfigError("`cv` exige a seção 'cv' na configuração (veja config.example.json)")
+    if config.match is None:
+        raise ConfigError("`cv` usa o backend de IA da seção 'match', que não está na configuração")
+    for path in [*cv.base.values(), cv.contact, *([cv.template] if cv.template else [])]:
+        if not path.exists():
+            raise ConfigError(f"arquivo do currículo não encontrado: {path}")
+    try:
+        renderer = HtmlPdfRenderer.from_files(cv.contact, cv.template, pdf=pdf)
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
+    rules = to_rules(config.filter, config.levels)
+    return TailorResume(
+        llm=_build_llm(config.match, model),
+        renderer=renderer,
+        prompt_template=_prompt(cv.prompt, "tailor.md"),
+        bases={lang: path.read_text(encoding="utf-8") for lang, path in cv.base.items()},
+        output_dir=cv.output_dir,
+        vocabulary=[*rules.required, *rules.keywords],
+        masks=cv.mask,
+        publisher=_notion_publisher(config) if notion else None,
+    )
+
+
+def _notion_publisher(config: AppConfig) -> NotionResumePublisher:
+    spec = next((n for n in config.notifiers if n.type == "notion"), None)
+    if spec is None:
+        raise ConfigError("--notion exige um notificador 'notion' em 'notifiers' na configuração")
+    try:
+        return NotionResumePublisher(NotionClient.from_options(spec.options))
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
+
+
+def find_posting(config: AppConfig, ref: str):
+    """Vaga do cache das fontes por chave (fonte:empresa:id), URL ou id. None se não achar;
+    ValueError se o trecho for ambíguo."""
+    postings = cached_postings(JsonStore(config.data_dir))
+    if ref in postings:
+        return postings[ref]
+    exact = [p for p in postings.values() if ref in (p.url, p.apply_url, p.id)]
+    if exact:
+        return exact[0]
+    partial = [p for p in postings.values() if ref in p.key]
+    if len(partial) > 1:
+        raise ValueError(f"'{ref}' corresponde a {len(partial)} vagas; use a chave completa")
+    return partial[0] if partial else None

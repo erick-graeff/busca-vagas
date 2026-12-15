@@ -8,9 +8,22 @@ Fontes suportadas hoje:
 
 - **Lever:** qualquer empresa em `jobs.lever.co/<empresa>`.
 - **Gupy:** busca por termo no [portal.gupy.io](https://portal.gupy.io), em todas as empresas que
-  usam a Gupy (muitas vagas brasileiras). Não é uma API oficial: a fonte lê o JSON da página
-  pública de resultados, que traz as 12 vagas mais recentes de cada termo, com a descrição
-  completa. Se a Gupy mudar o site, a fonte falha com um aviso (e o Telegram avisa uma vez).
+  usam a Gupy (muitas vagas brasileiras). Não é uma API oficial: a fonte usa o endpoint JSON
+  público que a própria busca do portal consulta, com a descrição completa e paginação de 100
+  vagas por página (`max_pages` por termo, padrão 3; `since_days` para de paginar ao chegar em
+  vagas antigas). Vagas confidenciais, sem empresa, são descartadas. Se a Gupy mudar a API, a
+  fonte falha com um aviso (e o Telegram avisa uma vez).
+- **Greenhouse:** qualquer empresa em `job-boards.greenhouse.io/<empresa>` (ex.: `ebanx`). País e
+  modalidade são deduzidos do texto do local, quando ele diz.
+- **Ashby:** qualquer empresa em `jobs.ashbyhq.com/<empresa>` (ex.: `nubank`).
+- **SmartRecruiters:** qualquer empresa em `jobs.smartrecruiters.com/<empresa>`. A descrição exige
+  uma requisição por vaga: em empresas grandes, use `country` e `query` para a API filtrar antes.
+- **InHire:** ATS brasileiro, qualquer empresa em `<empresa>.inhire.app` (ex.: `dock`). Também
+  busca a descrição vaga a vaga (`max_details`).
+
+As APIs de Greenhouse, Ashby, SmartRecruiters e InHire são públicas e sem autenticação; os
+scanners foram escritos a partir dos do [career-ops](https://github.com/career-ops-hq/career-ops)
+(MIT). Para achar o slug, abra a página de vagas da empresa e veja o endereço.
 
 ## Instalação
 
@@ -21,6 +34,9 @@ o [opencode](https://opencode.ai) no `PATH`.
 uv sync
 cp config.example.json config.json        # ajuste ao seu perfil
 cp examples/curriculo.example.md curriculo.md   # só se for usar --match
+mkdir -p curriculo                              # só se for usar `cv`:
+cp examples/curriculo-base.example.md curriculo/base.pt.md
+cp examples/contato.example.json curriculo/contato.json
 ```
 
 ## Uso
@@ -40,7 +56,7 @@ uv run busca-vagas run --match --model opencode/big-pickle
 | `--new-only` | Mostra só vagas que ainda não apareceram em execuções anteriores.             |
 | `--match`    | Avalia as vagas filtradas com IA (resultado em cache).                       |
 | `--model`    | Sobrescreve o modelo de `match` (`opencode models` lista os disponíveis).    |
-| `--notify`   | Aciona os notificadores de `notifiers` (ex.: [Telegram](#telegram)).         |
+| `--notify`   | Aciona os notificadores de `notifiers` ([Telegram](#telegram), [Notion](#notion)). |
 
 Códigos de saída: `0` ok · `1` erro de configuração · `2` executou com falhas parciais
 (fonte fora do ar, erro da IA, notificação não entregue), com avisos no stderr · `3` erro
@@ -117,6 +133,48 @@ As vagas chegam por um **bot** no seu chat privado com ele.
 Sem vagas novas e sem avisos, nada é enviado. Para testar com vagas que você já viu, rode uma
 vez com `"only_new": false`.
 
+### Notion
+
+Cada vaga selecionada vira uma linha numa base (database) do Notion, onde você acompanha as
+candidaturas pelo `Status`. Linhas que já existem (mesmo `ID da vaga`) **nunca são alteradas**:
+o status e o resto ficam com você.
+
+1. Em [notion.so/my-integrations](https://www.notion.so/my-integrations), crie uma integração
+   interna e copie o token (`ntn_...`).
+2. Na base, em "⋯ → Conexões", adicione a integração. Se a base for uma visualização vinculada
+   de outra, conecte a original ou a página que contém as duas.
+3. Na config, ao lado do Telegram:
+   ```json
+   {
+     "type": "notion",
+     "token": "ntn_...",
+     "jobs_database_id": "<id ou link da base das vagas>",
+     "skills_database_id": "<id ou link da tabela de habilidades>"
+   }
+   ```
+   `skills_database_id` é a tabela do [mapa de habilidades](#mapa-de-habilidades) no Notion,
+   reservada para a sincronização que ainda vai ser feita (por enquanto é ignorada).
+
+| Coluna               | Tipo     | Valor                                                     |
+| -------------------- | -------- | --------------------------------------------------------- |
+| `Empresa`            | título   | empresa                                                   |
+| `Vaga`, `Local`      | texto    | título e local da vaga                                    |
+| `Link`               | URL      | link da vaga                                              |
+| `Fonte`              | seleção  | Gupy, Lever, Greenhouse... (opções novas são criadas)     |
+| `Modalidade`         | seleção  | Remoto, Híbrido, Presencial                               |
+| `Nota IA`            | número   | nota do `--match`                                         |
+| `Motivo da nota`     | texto    | avaliação da IA, inteira                                  |
+| `Publicada em`       | data     | publicação da vaga                                        |
+| `Tipo de candidatura`| seleção  | Gupy ou Site externo                                      |
+| `ID da vaga`         | texto    | chave da vaga (`fonte:empresa:id`), evita duplicar        |
+| `Status`             | status   | `Nova` ao criar                                           |
+| `CV adaptado`        | arquivos | preenchido só pelo `cv --notion`                          |
+
+Colunas que não existirem na base são ignoradas. Por padrão o Notion recebe **todas** as vagas
+selecionadas que ainda não estão lá, não só as novas (`"only_new": true` muda isso): se ele
+ficar fora do ar, as vagas entram na execução seguinte, sem que o Telegram as reenvie. Por isso,
+para descartar uma vaga, mude o `Status` em vez de apagar a linha.
+
 ### Mapa de habilidades
 
 Cada vaga notificada (com `--match --notify`) é gravada num "banco" em JSON, com as
@@ -145,6 +203,46 @@ uv run busca-vagas skills --reprocess          # reavalia com IA as vagas já vi
 Na listagem, `←` marca o que estudar primeiro: prioridade alta ou média que você não domina.
 Se a IA usar nomes diferentes para a mesma coisa, junte-os em `skills.aliases`, ex.:
 `{"Amazon Web Services": "AWS"}` (maiúsculas e acentos já são ignorados).
+
+### Currículo adaptado por vaga
+
+`busca-vagas cv` adapta o seu currículo para uma vaga com IA e grava `.md`, `.html` e `.pdf` em
+`cv.output_dir` (padrão `data/cv/`). A IA pode reordenar, resumir e usar os termos da vaga, mas
+o resultado é **conferido contra o currículo base**: linhas `###` (cargo, empresa, período)
+alteradas ou removidas, seções novas, números que não existem no base e tecnologias do filtro
+(`filter.required` e `filter.keywords`) que você não citou são apontados. Se houver problema, a
+IA recebe a lista e tenta de novo; o que sobrar aparece como aviso (saída `2`) para você revisar.
+
+```bash
+uv run busca-vagas cv --base                         # só renderiza o base, para conferir o visual
+uv run busca-vagas cv gupy:deliverit:13029656        # vaga já buscada: chave, URL ou id
+uv run busca-vagas cv --file vaga.txt --company ACME # vaga de qualquer lugar (1ª linha = título)
+uv run busca-vagas cv <vaga> --lang en --no-pdf      # força o idioma; só .md e .html
+uv run busca-vagas cv <vaga> --notion                # e anexa o PDF na linha da vaga no Notion
+uv run busca-vagas cv <vaga> --notion --attach data/cv/arquivo.md  # .md corrigido à mão, sem IA
+```
+
+Com `--notion`, o PDF só é anexado se a conferência passar; se não, corrija o `.md` e use
+`--attach`, que renderiza de novo e anexa (substituindo o anexo anterior).
+
+O currículo base é um Markdown por idioma (`cv.base`), sem dados de contato:
+
+```markdown
+# Desenvolvedor Python
+## Sobre
+Parágrafo de resumo.
+## Experiência profissional
+### Cargo | Empresa | 08/2024 – 11/2026
+- Realização com o resultado.
+```
+
+O idioma segue o da vaga (ou `--lang`). O cabeçalho (nome, e-mail, links) vem de `cv.contact`,
+um JSON local que nunca vai para a IA, e `cv.mask` troca termos como o nome do empregador por
+marcadores antes do envio. O template padrão (`src/busca_vagas/templates/curriculo.html`) é de
+uma coluna, sem tabelas nem ícones, o formato que os sistemas de triagem (ATS) leem melhor;
+`cv.template` aceita um HTML próprio. Exemplos em `examples/`. O PDF usa o
+[WeasyPrint](https://weasyprint.org), que precisa da biblioteca Pango do sistema (já vem na
+maioria das distribuições Linux).
 
 ## Configuração
 
@@ -247,13 +345,14 @@ src/busca_vagas/
 ├── domain/                  # entidades e regras puras (sem I/O)
 ├── application/
 │   ├── ports/               # interfaces: inbound, sources, llm, storage, notifier
-│   └── use_cases/           # search_jobs (pipeline), match_jobs, skills (mapa de habilidades)
+│   └── use_cases/           # search_jobs (pipeline), match_jobs, skills, tailor_resume (cv)
 ├── adapters/
 │   ├── inbound/cli.py
-│   └── outbound/            # sources/, llm/, storage/, notifiers/ (cada um com registro)
+│   └── outbound/            # sources/, llm/, storage/, notifiers/, resume/ (HTML e PDF)
 ├── config/                  # schema (pydantic → config.schema.json) e loader (JSON → domínio)
 ├── bootstrap.py             # composition root
-└── prompts/match.md         # prompt padrão do match
+├── prompts/                 # prompts padrão: match.md e tailor.md
+└── templates/curriculo.html # template padrão do currículo
 ```
 
 ## Estendendo
@@ -262,18 +361,20 @@ Cada extensão é um módulo novo, mais uma linha no registro do pacote correspo
 
 | Quero adicionar...           | Implemente a porta                   | Registre em                              |
 | ---------------------------- | ------------------------------------ | ---------------------------------------- |
-| Fonte (Greenhouse, Ashby...) | `JobSource` (`name`, `fetch()`)      | `adapters/outbound/sources/__init__.py`  |
+| Fonte (Workday, Catho...)    | `JobSource` (`name`, `fetch()`)      | `adapters/outbound/sources/__init__.py`  |
 | IA (Claude, Ollama...)       | `LLMClient` (`model_id`, `complete`) | `adapters/outbound/llm/__init__.py`      |
 | Notificação (e-mail...)      | `Notifier` (`notify(report)`)        | `adapters/outbound/notifiers/__init__.py`|
 
 Cada classe recebe as opções do seu bloco na config via `from_options(dict)`. Por exemplo,
-`{"type": "greenhouse", "board": "..."}` em `sources`. Documente as opções novas na descrição
+`{"type": "greenhouse", "company": "..."}` em `sources`. Documente as opções novas na descrição
 do modelo em `config/schema.py` e regenere o schema (`uv run busca-vagas schema > config.schema.json`;
 um teste avisa se ele ficar desatualizado).
 
 ## Privacidade
 
-- O currículo enviado à IA é o arquivo de `match.resume`. **Remova dele nome, contatos e links.**
+- O currículo enviado à IA é o arquivo de `match.resume` (e, no `cv`, os de `cv.base`).
+  **Remova deles nome, contatos e links**; no `cv`, eles ficam em `cv.contact`, que não é enviado,
+  e `cv.mask` esconde outros termos (ex.: o nome do empregador).
   Os modelos gratuitos do opencode rodam num serviço externo.
 - O opencode roda numa pasta temporária, então o agente não enxerga os arquivos do projeto.
 - O token do bot dá controle total sobre ele: guarde-o em variável de ambiente, não no git. As

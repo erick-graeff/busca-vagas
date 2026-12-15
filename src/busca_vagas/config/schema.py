@@ -119,12 +119,23 @@ class SourceConfig(_Open):
     """Fonte de vagas. Os demais campos dependem do `type`.
 
     lever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).
-    gupy: `terms` (lista de buscas no portal.gupy.io, ex.: ["python", "backend"]; cada uma traz
-    as 12 vagas mais recentes), `workplace_types` (opcional: "remote", "hybrid", "on-site"),
+    gupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: ["python",
+    "backend"]), `workplace_types` (opcional: "remote", "hybrid", "on-site"), `state` (opcional,
+    ex.: "Santa Catarina"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),
+    `since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),
     `timeout` (s, padrão 30).
+    greenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.
+    ashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.
+    smartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:
+    "br"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),
+    `max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.
+    inhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.
     """
 
-    type: str = Field(description="Tipo da fonte. Disponíveis: 'lever', 'gupy'.")
+    type: str = Field(
+        description="Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', "
+        "'smartrecruiters', 'inhire'."
+    )
     profile: str = Field(description="Nome de um perfil definido em `profiles`.")
 
 
@@ -144,6 +155,31 @@ class MatchConfig(_Open):
     prompt: Path | None = Field(None, description="Prompt próprio. Vazio = prompt padrão do pacote.")
 
 
+class CvConfig(_Strict):
+    """Currículo adaptado por vaga (`busca-vagas cv`). Usa o backend de IA da seção `match`."""
+
+    base: dict[str, Path] = Field(
+        min_length=1,
+        description="Currículo base em Markdown, por idioma, ex.: {'pt': 'curriculo/base.pt.md', "
+        "'en': 'curriculo/base.en.md'}. Formato: '# Título', '## Seção', '### Cargo | Empresa | "
+        "Período', '- item'. SEM dados de contato: ele é enviado para a IA.",
+    )
+    contact: Path = Field(
+        description="JSON com o cabeçalho, que nunca vai para a IA: {'name', 'email', 'phone', "
+        "'location', 'links': [{'label', 'url'}]}."
+    )
+    mask: dict[str, str] = Field(
+        {},
+        description="Termos trocados por marcadores antes de ir para a IA e restaurados depois, "
+        "ex.: {'Nome do Empregador': 'EMPRESA_A'}.",
+    )
+    output_dir: Path = Field(Path("data/cv"), description="Onde gravar .md, .html e .pdf.")
+    template: Path | None = Field(
+        None, description="Template HTML próprio ({{lang}}, {{title}}, {{header}}, {{body}}). Vazio = padrão."
+    )
+    prompt: Path | None = Field(None, description="Prompt próprio. Vazio = prompt padrão do pacote.")
+
+
 class OutputConfig(_Strict):
     """Saídas sempre acionadas."""
 
@@ -158,9 +194,14 @@ class NotifierConfig(_Open):
 
     telegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),
     `only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).
+
+    notion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou
+    `jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);
+    `only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).
+    Também é o destino do `cv --notion`.
     """
 
-    type: str = Field(description="Tipo do notificador. Disponíveis: 'telegram'.")
+    type: str = Field(description="Tipo do notificador. Disponíveis: 'telegram', 'notion'.")
 
 
 class SkillsConfig(_Strict):
@@ -191,6 +232,7 @@ class AppConfig(_Strict):
     profiles: dict[str, ProfileConfig] = Field(min_length=1, description="Perfis de busca, por nome.")
     sources: list[SourceConfig] = Field(min_length=1, description="Fontes de vagas.")
     match: MatchConfig | None = None
+    cv: CvConfig | None = None
     output: OutputConfig = OutputConfig()
     notifiers: list[NotifierConfig] = Field([], description="Notificadores acionados com --notify.")
     skills: SkillsConfig = SkillsConfig()

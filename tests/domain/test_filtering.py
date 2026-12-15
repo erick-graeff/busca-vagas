@@ -79,6 +79,7 @@ def test_profile_unknown_fields_do_not_reject(rules):
     assert passes_profile(make_posting(workplace_type=""), profile, rules)
     assert not passes_profile(make_posting(workplace_type="hybrid"), profile, rules)
     assert not passes_profile(make_posting(country="CO"), profile, rules)
+    assert passes_profile(make_posting(country=""), profile, rules)  # país desconhecido
     assert not passes_profile(make_posting(title="Pleno Python Developer"), profile, rules)
     assert passes_profile(make_posting(title="Python Developer"), profile, rules)  # sem nível
 

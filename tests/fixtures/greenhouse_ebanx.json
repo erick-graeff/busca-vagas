@@ -1,0 +1,169 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/ebanx/jobs/7696763003",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "internal_job_id": 5749366003,
+   "location": {
+    "name": "Curitiba | On-site"
+   },
+   "metadata": [
+    {
+     "id": 6089345003,
+     "name": "Cost Center",
+     "value": "DATA & AI",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 7696763003,
+   "updated_at": "2026-12-09T16:21:51-05:00",
+   "requisition_id": "2797",
+   "title": "AI Engineering Manager",
+   "company_name": "EBANX",
+   "first_published": "2026-12-09T16:19:48-05:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;&lt;/p&gt;\n&lt;p&gt;EBANX is one of the most successful fintechs to emerge from Latin America — and today, we are building a truly global payments company. Our mission has remained constant from day one: to unlock access and enable companies and consumers to participate in the digital economy, no matter where they are.&lt;br&gt;&lt;br&gt;What started as a bold vision has grown into a platform that connects some of the world’s largest digital businesses with customers across 21 of the fastest-growing markets. We operate where complexity exists — turning local challenges into global opportunities, and building the infrastructure that allows payments to move further, faster, and smarter.&lt;br&gt;&lt;br&gt;We are a team of builders and problem-solvers. We think globally, act with curiosity, and believe diversity of thought is a competitive advantage.&lt;/p&gt;\n&lt;p&gt;As EBANX enters its next phase of hyper growth, we are looking for people who want to shape the future of payments, expand what’s possible, and help connect businesses and consumers across borders.&lt;br&gt;Let’s build what’s next — together.&lt;/p&gt;\n&lt;p&gt;At EBANX’s Data team you don’t just work with numbers. You transform information into intelligence that drives strategic decisions and directly impacts the digital payments revolution on a global scale. Every analysis combines curiosity, rigor, and collaboration, making our work truly &lt;strong&gt;Out of the Ordinary&lt;/strong&gt;.&lt;/p&gt;\n&lt;",
+   "departments": [
+    {
+     "id": 4065771003,
+     "name": "Data & AI",
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "offices": [
+    {
+     "id": 4010510003,
+     "name": "EBANX",
+     "location": null,
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/ebanx/jobs/7997208003",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "internal_job_id": 5886808003,
+   "location": {
+    "name": "São Paulo"
+   },
+   "metadata": [
+    {
+     "id": 6089345003,
+     "name": "Cost Center",
+     "value": "COMMERCIAL AMERICAS",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 7997208003,
+   "updated_at": "2026-11-27T10:20:12-05:00",
+   "requisition_id": "2971",
+   "title": "Business Development Expert",
+   "company_name": "EBANX",
+   "first_published": "2026-10-07T09:47:43-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;&amp;nbsp;&lt;/p&gt;\n&lt;p class=&quot;isSelectedEnd&quot;&gt;We are seeking a&amp;nbsp;&lt;strong&gt;Business Development&lt;/strong&gt; professional to lead EBANX’s global expansion by acquiring new business and forming strategic partnerships. Your role will focus on engaging with merchants, driving growth through centralized management and scalable solutions. As the front-runner of our growth, you will onboard new customers, strengthen relationships, and enhance our presence with our digital clients. This mission involves accelerating synchronized sales processes in collaboration with marketing, operations, and product teams.&lt;/p&gt;\n&lt;h2&gt;You will be responsible for:&lt;/h2&gt;\n&lt;ul data-spread=&quot;false&quot;&gt;\n&lt;li&gt;&lt;strong&gt;Identify &amp;amp; Develop Opportunities:&lt;/strong&gt; Find new direct business opportunities, nurture partnerships, and close deals to fuel EBANX’s growth.&lt;/li&gt;\n&lt;li&gt;&lt;strong&gt;Manage Sales Cycle:&lt;/strong&gt; Drive the entire sales process from initial engagement to deal closure, responding to complex RFIs and RFPs.&lt;/li&gt;\n&lt;li&gt;&lt;strong&gt;Build Strong Relationships:&lt;/strong&gt; Establish lasting partnerships with industry experts and partners to support long-term growth.&lt;/li&gt;\n&lt;li&gt;&lt;strong&gt;Collaborate Cross-Functionally:&lt;/strong&gt; Work with internal teams (risk, product, marketing) to drive initiatives and execute deals.&lt;/li&gt;\n&lt;li&gt;&lt;strong&gt;Market De",
+   "departments": [
+    {
+     "id": 4135905003,
+     "name": "Commercial Americas",
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "offices": [
+    {
+     "id": 4010510003,
+     "name": "EBANX",
+     "location": null,
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/ebanx/jobs/8002997003",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "internal_job_id": 5882235003,
+   "location": {
+    "name": "London, UK"
+   },
+   "metadata": [
+    {
+     "id": 6089345003,
+     "name": "Cost Center",
+     "value": "COMMERCIAL EMEA",
+     "value_type": "single_select"
+    }
+   ],
+   "id": 8002997003,
+   "updated_at": "2026-11-27T10:20:11-05:00",
+   "requisition_id": "2967",
+   "title": "Business Development Manager ",
+   "company_name": "EBANX",
+   "first_published": "2026-09-22T19:11:26-04:00",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;We are looking for a real hunter: a payments enthusiast who is energised by opening doors, creating demand and selling complex pay-in and payout solutions. You will build your own pipeline, convert outreach into qualified opportunities and keep momentum through every stage to close.&lt;/p&gt;\n&lt;h1&gt;&lt;strong&gt;What you will own&lt;/strong&gt;&lt;/h1&gt;\n&lt;ul&gt;\n&lt;li&gt;&amp;nbsp; Build and execute a focused territory and target-account strategy for EMEA, prioritising merchants with strong fit and revenue potential.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Create a consistent pipeline of new-logo opportunities through high-volume, high-quality prospecting, networking, referrals, events, partnerships and creative account-based approaches.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Achieve strong conversion from prospecting to qualified opportunities by tailoring outreach to the merchant’s business model, payment challenges and growth plans.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Lead discovery to uncover merchant pain points, decision criteria, urgency, stakeholders and the value EBANX can create across pay-in and payout.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Develop compelling, commercially sound value propositions for complex, multi-market payment solutions.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Own the full sales cycle from first contact through qualification, solution design, business case, negotiation and close.&lt;/li&gt;\n&lt;li&gt;&amp;nbsp; Maintain pace and control across every opportuni",
+   "departments": [
+    {
+     "id": 4135906003,
+     "name": "Commercial EMEA",
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "offices": [
+    {
+     "id": 4010510003,
+     "name": "EBANX",
+     "location": null,
+     "child_ids": [],
+     "parent_id": null
+    }
+   ],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  }
+ ],
+ "meta": {
+  "total": 3
+ }
+}

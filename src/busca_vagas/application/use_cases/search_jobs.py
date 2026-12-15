@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
-from busca_vagas.application.ports.notifier import Notifier, NotifierError
+from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
 from busca_vagas.application.ports.sources import JobSource, SourceError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
@@ -109,7 +109,8 @@ class SearchJobsService:
                 try:
                     notifier.notify(report)
                 except NotifierError as e:
-                    delivered = False
+                    if is_critical(notifier):
+                        delivered = False
                     errors.append(Issue(f"notificação {type(notifier).__name__}", str(e)))
             if delivered:
                 alerts.replace(current_issues, now)

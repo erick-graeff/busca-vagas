@@ -71,3 +71,22 @@ def test_schema_file_is_up_to_date():
 
     committed = json.loads((ROOT / "config.schema.json").read_text(encoding="utf-8"))
     assert committed == json_schema(), "rode: uv run busca-vagas schema > config.schema.json"
+
+
+def test_failure_alert_skips_notion(tmp_path, monkeypatch):
+    from busca_vagas.bootstrap import build_failure_alert
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "1")
+    cfg = write(
+        tmp_path,
+        sources=[{"type": "lever", "company": "x", "profile": "a"}],
+        notifiers=[
+            {"type": "telegram"},
+            {"type": "notion", "token": "ntn_x", "jobs_database_id": "43681a2a6fdc8184b255e773394a9cac"},
+        ],
+    )
+    config = load_config(cfg)
+    build_search(config, notify=True)  # o notion monta sem acessar a rede
+    alert = build_failure_alert(config, cfg)
+    assert [type(n).__name__ for n in alert._notifiers] == ["TelegramNotifier"]

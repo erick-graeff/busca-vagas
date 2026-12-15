@@ -64,6 +64,33 @@ def _parser() -> argparse.ArgumentParser:
     )
     skills.add_argument("--limit", type=int, default=40, help="quantas listar (padrão 40; 0 = todas)")
     skills.add_argument("--json", action="store_true", help="imprime a tabela em JSON")
+
+    cv = sub.add_parser(
+        "cv",
+        help="gera um currículo adaptado para uma vaga (Markdown, HTML e PDF)",
+        description="Adapta o currículo base (seção 'cv' da config) para uma vaga com IA, confere "
+        "que nada foi inventado e grava .md, .html e .pdf em cv.output_dir.",
+    )
+    _add_config(cv)
+    cv.add_argument("vaga", nargs="?", help="chave (fonte:empresa:id), URL ou id de uma vaga já buscada")
+    cv.add_argument("--file", type=Path, help="descrição da vaga num arquivo de texto (1ª linha = título)")
+    cv.add_argument("--company", default="", help="nome da empresa (com --file)")
+    cv.add_argument("--lang", help="idioma do currículo, ex.: pt, en (padrão: o idioma da vaga)")
+    cv.add_argument("--model", help="sobrescreve o modelo de IA da configuração")
+    cv.add_argument("--base", action="store_true", help="só renderiza o currículo base, sem IA")
+    cv.add_argument("--no-pdf", action="store_true", help="grava só .md e .html")
+    cv.add_argument(
+        "--notion",
+        action="store_true",
+        help="anexa o PDF na coluna 'CV adaptado' da linha da vaga no Notion (notificador 'notion')",
+    )
+    cv.add_argument(
+        "--attach",
+        type=Path,
+        metavar="ARQUIVO",
+        help="em vez de gerar com IA, usa um .pdf pronto ou um .md já gerado (corrigido à mão), "
+        "que é renderizado de novo; com --notion, anexa no Notion",
+    )
     return parser
 
 
@@ -78,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
     if args.command == "skills":
         return _skills(args)
+    if args.command == "cv":
+        return _cv(args)
 
     # com saída redirecionada (cron), mantém stdout e stderr na ordem certa no log
     for stream in (sys.stdout, sys.stderr):
@@ -174,6 +203,96 @@ def _skills(args: argparse.Namespace) -> int:
     total = len(catalog.postings())
     more = f" (mostrando {len(shown)}; --limit 0 lista todas)" if len(shown) < len(rows) else ""
     print(f"\n{len(rows)} habilidades em {total} vagas{more} · ← = prioridade alta/média que você não domina")
+    return EXIT_OK
+
+
+def _cv(args: argparse.Namespace) -> int:
+    from busca_vagas.bootstrap import build_tailor, find_posting
+    from busca_vagas.config.loader import ConfigError, load_config
+    from busca_vagas.domain.models import Posting
+
+    try:
+        config = load_config(args.config)
+        if args.notion and args.no_pdf:
+            print("erro: --notion envia o PDF; não use --no-pdf", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+        tailor = build_tailor(config, model=args.model, pdf=not args.no_pdf, notion=args.notion)
+        if args.base:
+            langs = [args.lang] if args.lang else list(config.cv.base)
+            for lang in langs:
+                for path in tailor.render_base(lang):
+                    print(path)
+            return EXIT_OK
+        if args.file:
+            lines = args.file.read_text(encoding="utf-8").strip().splitlines()
+            if not lines:
+                print(f"erro: {args.file} está vazio", file=sys.stderr)
+                return EXIT_CONFIG_ERROR
+            posting = Posting(
+                source="arquivo",
+                company=args.company,
+                title=lines[0].strip(),
+                url="",
+                description="\n".join(lines[1:]),
+            )
+        elif args.vaga:
+            posting = find_posting(config, args.vaga)
+            if posting is None:
+                print(
+                    f"erro: vaga '{args.vaga}' não encontrada no cache (use a chave ou URL que o "
+                    "`run` mostra, ou --file com a descrição)",
+                    file=sys.stderr,
+                )
+                return EXIT_CONFIG_ERROR
+        else:
+            print("erro: informe a vaga (chave, URL ou id), --file ou --base", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+        if args.attach:
+            files = tailor.render_file(args.attach) if args.attach.suffix.lower() == ".md" else [args.attach]
+            for path in files:
+                print(path)
+            return _publish(tailor, posting, files) if args.notion else EXIT_OK
+        print(f"adaptando o currículo para: {posting.title} ({posting.company or '?'})", file=sys.stderr)
+        output = tailor.tailor(posting, args.lang)
+    except (ConfigError, ValueError, OSError) as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+
+    result = output.resume
+    if result.error and not result.markdown:
+        print(f"erro da IA: {result.error}", file=sys.stderr)
+        return EXIT_PARTIAL
+    if result.notes:
+        print(result.notes)
+    print(f"\nidioma: {output.lang} · tentativas: {result.attempts}")
+    for path in output.files:
+        print(path)
+    if result.problems:
+        print("\nATENÇÃO: a conferência achou diferenças em relação ao currículo base:", file=sys.stderr)
+        for problem in result.problems:
+            print(f"  - {problem}", file=sys.stderr)
+        print("Revise e corrija o .md antes de usar (ou rode de novo).", file=sys.stderr)
+        if args.notion:
+            md = next((f for f in output.files if f.suffix == ".md"), None)
+            print(
+                "Não anexei no Notion. Depois de corrigir: "
+                f"busca-vagas cv {args.vaga} --notion --attach {md}",
+                file=sys.stderr,
+            )
+        return EXIT_PARTIAL
+    print("conferência ok: nenhum fato fora do currículo base. Revise antes de enviar.")
+    return _publish(tailor, posting, output.files) if args.notion else EXIT_OK
+
+
+def _publish(tailor, posting, files: list[Path]) -> int:
+    from busca_vagas.application.ports.resume import PublishError
+
+    try:
+        where = tailor.publish(posting, files)
+    except PublishError as e:
+        print(f"erro ao anexar no Notion: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    print(f"anexado no Notion: {where}" if where else "anexado no Notion")
     return EXIT_OK
 
 
