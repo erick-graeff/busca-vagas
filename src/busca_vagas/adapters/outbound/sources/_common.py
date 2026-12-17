@@ -4,7 +4,7 @@ import html
 import re
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -111,6 +111,12 @@ def workplace_from_text(text: str) -> str:
         if pattern.search(text or ""):
             return value
     return ""
+
+
+def join_locations(main: Any, others: Iterable[Any]) -> str:
+    """Local principal e os alternativos, sem repetir: 'New York / São Paulo, Brazil'."""
+    names = [n.strip() for n in [main, *others] if isinstance(n, str) and n.strip()]
+    return " / ".join(dict.fromkeys(names))
 
 
 _COUNTRIES = {

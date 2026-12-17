@@ -11,6 +11,7 @@ from busca_vagas.adapters.outbound.sources._common import (
     clean_text,
     country_code,
     get_json,
+    join_locations,
     normalize_workplace,
     parse_date,
 )
@@ -58,7 +59,9 @@ class AshbySource:
             url=item.get("jobUrl") or "",
             apply_url=item.get("applyUrl") or "",
             country=country_code(address.get("addressCountry")),
-            location=(item.get("location") or "").strip(),
+            location=join_locations(
+                item.get("location"), [s.get("location") for s in item.get("secondaryLocations") or []]
+            ),
             team=item.get("team") or item.get("department") or "",
             workplace_type=workplace,
             description=(item.get("descriptionPlain") or clean_text(item.get("descriptionHtml") or "")),

@@ -6,6 +6,7 @@ from typing import Any
 
 import requests
 
+from busca_vagas.adapters.outbound.sources._common import join_locations
 from busca_vagas.application.ports.sources import SourceError
 from busca_vagas.domain.models import Posting
 
@@ -51,7 +52,7 @@ class LeverSource:
             url=item.get("hostedUrl", ""),
             apply_url=item.get("applyUrl", ""),
             country=item.get("country") or "",
-            location=cats.get("location") or "",
+            location=join_locations(cats.get("location"), cats.get("allLocations") or []),
             team=cats.get("team") or "",
             workplace_type=item.get("workplaceType") or "",
             # descriptionBodyPlain = corpo da vaga, sem o texto institucional ("opening")

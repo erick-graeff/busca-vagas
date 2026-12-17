@@ -14,6 +14,7 @@ import requests
 
 from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.notifier import NotifierError
+from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.models import ScoredPosting
 
 API_URL = "https://api.telegram.org/bot{token}/sendMessage"
@@ -118,7 +119,8 @@ class TelegramNotifier:
         ai = r.match if r.match and r.match.ok else None
         # nota da IA (aderência ao currículo, 0-100) e pontuação do filtro (palavras-chave) lado a lado
         grade = f"🤖 <b>IA {ai.score}/100</b> · filtro {r.score}" if ai else f"filtro <b>{r.score}</b>"
-        lines = [grade, f'<a href="{escape(p.url, quote=True)}">{escape(p.title)}</a>']
+        lang = "🇺🇸 [EN] " if guess_language(p.searchable_text) == "en" else ""
+        lines = [grade, f'{lang}<a href="{escape(p.url, quote=True)}">{escape(p.title)}</a>']
         if where:
             lines.append(escape(where))
         if r.matched:

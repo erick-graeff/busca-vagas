@@ -10,11 +10,11 @@ from pathlib import Path
 
 from busca_vagas.application.ports.llm import LLMClient, LLMError
 from busca_vagas.application.ports.resume import PublishError, ResumePublisher, ResumeRenderer
+from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.models import Posting
 from busca_vagas.domain.resume import (
     TailoredResume,
     check_tailored,
-    guess_language,
     mask,
     split_response,
     unmask,

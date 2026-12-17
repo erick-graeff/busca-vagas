@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+from busca_vagas.domain.hiring import can_apply, guess_language
 from busca_vagas.domain.levels import detect_levels
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
@@ -12,7 +13,8 @@ _NOT_REMOTE = {"hybrid", "onsite", "on-site"}
 def passes_profile(
     posting: Posting, profile: SearchProfile, rules: FilterRules, now: datetime | None = None
 ) -> bool:
-    """Idade, país, modalidade e senioridade. Campos desconhecidos (vazios) não reprovam."""
+    """Idade, país, modalidade, região (vagas em inglês) e senioridade. Campos desconhecidos
+    (vazios) não reprovam, menos na regra de região: uma vaga em inglês sem país precisa ser remota."""
     if profile.max_age_days is not None and posting.published_at and now:
         if _aware(now) - _aware(posting.published_at) > timedelta(days=profile.max_age_days):
             return False
@@ -20,6 +22,9 @@ def passes_profile(
         return False
     if profile.remote_only and posting.workplace_type.lower() in _NOT_REMOTE:
         return False
+    if profile.english_needs_latam_or_remote and guess_language(posting.searchable_text) == "en":
+        if not can_apply(posting):
+            return False
     levels = detect_levels(posting.title, rules.level_patterns)
     if not levels:
         return profile.accept_unspecified_level

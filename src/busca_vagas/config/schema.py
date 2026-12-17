@@ -113,6 +113,11 @@ class ProfileConfig(_Strict):
         description="Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. "
         "null = sem limite.",
     )
+    english_needs_latam_or_remote: bool = Field(
+        True,
+        description="Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas "
+        "sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
+    )
 
 
 class SourceConfig(_Open):

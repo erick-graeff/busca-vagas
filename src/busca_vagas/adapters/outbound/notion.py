@@ -30,6 +30,7 @@ import requests
 from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.notifier import NotifierError
 from busca_vagas.application.ports.resume import PublishError
+from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.models import Posting, ScoredPosting
 
 API = "https://api.notion.com/v1"
@@ -264,7 +265,7 @@ def posting_values(result: ScoredPosting) -> dict[str, Any]:
     ai = result.match if result.match and result.match.ok else None
     return {
         COL_COMPANY: p.company or "?",
-        COL_TITLE: p.title,
+        COL_TITLE: f"[EN] {p.title}" if guess_language(p.searchable_text) == "en" else p.title,
         COL_LINK: p.url,
         COL_SOURCE: SOURCE_NAMES.get(p.source, p.source),
         COL_WORKPLACE: WORKPLACE_NAMES.get(p.workplace_type, ""),

@@ -2,6 +2,7 @@ import sys
 from typing import TextIO
 
 from busca_vagas.application.ports.inbound import SearchReport
+from busca_vagas.domain.hiring import guess_language
 
 
 class ConsoleNotifier:
@@ -19,7 +20,8 @@ class ConsoleNotifier:
             p = r.posting
             new = " [NOVA]" if p.key in report.new_keys else ""
             where = " / ".join(x for x in (p.company, p.location) if x)
-            print(f"[{r.score:>3}] {p.title}  ({where}){new}", file=out)
+            lang = "[EN] " if guess_language(p.searchable_text) == "en" else ""
+            print(f"[{r.score:>3}] {lang}{p.title}  ({where}){new}", file=out)
             print(f"      match: {', '.join(r.matched)}", file=out)
             print(f"      {p.url}", file=out)
             if r.match:

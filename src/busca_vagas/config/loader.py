@@ -93,6 +93,7 @@ def to_profile(profile_cfg: ProfileConfig) -> SearchProfile:
         remote_only=profile_cfg.remote_only,
         accept_unspecified_level=profile_cfg.accept_unspecified_level,
         max_age_days=profile_cfg.max_age_days,
+        english_needs_latam_or_remote=profile_cfg.english_needs_latam_or_remote,
     )
 
 

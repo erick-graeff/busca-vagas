@@ -338,3 +338,10 @@ def test_resume_renderer_writes_files(tmp_path):
     assert '<html lang="pt-BR">' in page and "Fulana de Tal" in page
     assert 'href="mailto:fulana@example.com"' in page and ">github.com/fulana<" in page
     assert '<p class="headline">Dev</p>' in page and "{{" not in page
+
+
+def test_secondary_locations_are_kept():
+    from busca_vagas.adapters.outbound.sources.ashby import AshbySource
+
+    item = {"id": "1", "title": "Dev", "location": "New York", "secondaryLocations": [{"location": "Brazil"}]}
+    assert AshbySource("x").parse(item).location == "New York / Brazil"

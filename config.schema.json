@@ -406,6 +406,12 @@
           "default": null,
           "description": "Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. null = sem limite.",
           "title": "Max Age Days"
+        },
+        "english_needs_latam_or_remote": {
+          "default": true,
+          "description": "Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
+          "title": "English Needs Latam Or Remote",
+          "type": "boolean"
         }
       },
       "title": "ProfileConfig",

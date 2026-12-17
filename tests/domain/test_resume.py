@@ -1,7 +1,7 @@
+from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.resume import (
     check_tailored,
     entries,
-    guess_language,
     mask,
     split_response,
     unmask,

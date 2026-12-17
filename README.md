@@ -290,6 +290,12 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 Os termos são palavras inteiras, sem diferenciar maiúsculas: `sql` não casa em "NoSQL", `java`
 não casa em "JavaScript".
 
+### Vagas em inglês
+
+Vagas em inglês aparecem com `[EN]` e só passam se contratarem no Brasil/LATAM ou se forem
+remotas. Uma remota que diz aceitar só outra região ("Remote - US", "must be based in the UK")
+não passa. Para desligar: `"english_needs_latam_or_remote": false` no perfil.
+
 ### Como a vaga é pontuada
 
 1. **Perfil da fonte:** país, modalidade (remoto) e senioridade detectada no título. Campos que a

@@ -255,3 +255,8 @@ def test_publisher_errors(tmp_path):
         NotionResumePublisher(client(FakeNotion(schema={"ID da vaga": "rich_text"}))).publish(
             scored().posting, pdf
         )
+
+
+def test_english_posting_is_tagged():
+    r = scored(title="Dev", description="We are looking for a developer with experience")
+    assert posting_values(r)["Vaga"] == "[EN] Dev"
