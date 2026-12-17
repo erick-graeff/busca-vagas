@@ -94,6 +94,7 @@ def to_profile(profile_cfg: ProfileConfig) -> SearchProfile:
         accept_unspecified_level=profile_cfg.accept_unspecified_level,
         max_age_days=profile_cfg.max_age_days,
         english_needs_latam_or_remote=profile_cfg.english_needs_latam_or_remote,
+        allow_missing_description=profile_cfg.allow_missing_description,
     )
 
 

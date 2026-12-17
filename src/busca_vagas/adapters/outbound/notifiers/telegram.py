@@ -121,6 +121,8 @@ class TelegramNotifier:
         ai = r.match if r.match and r.match.ok else None
         # nota da IA (aderência ao currículo, 0-100) e pontuação do filtro (palavras-chave) lado a lado
         grade = f"🤖 <b>IA {ai.score}/100</b> · filtro {r.score}" if ai else f"filtro <b>{r.score}</b>"
+        if r.title_only:
+            grade = "📧 alerta por e-mail, sem descrição: confira no link"
         lang = "🇺🇸 [EN] " if guess_language(p.searchable_text) == "en" else ""
         lines = [grade, f'{lang}<a href="{escape(p.url, quote=True)}">{escape(p.title)}</a>']
         if where:

@@ -64,7 +64,10 @@ SOURCE_NAMES = {
     "ashby": "Ashby",
     "smartrecruiters": "SmartRecruiters",
     "inhire": "InHire",
+    "linkedin": "LinkedIn",
 }
+APPLY_TYPES = {"gupy": "Gupy", "linkedin": ""}  # do LinkedIn, o e-mail não diz com segurança
+NO_DESCRIPTION = "Sem nota: o alerta não traz a descrição da vaga."
 WORKPLACE_NAMES = {"remote": "Remoto", "hybrid": "Híbrido", "onsite": "Presencial"}
 _UUID = re.compile(r"[0-9a-f]{32}")
 
@@ -288,9 +291,9 @@ def posting_values(result: ScoredPosting) -> dict[str, Any]:
         COL_WORKPLACE: WORKPLACE_NAMES.get(p.workplace_type, ""),
         COL_LOCATION: p.location,
         COL_SCORE: ai.score if ai else None,
-        COL_REASON: ai.summary if ai else "",
+        COL_REASON: ai.summary if ai else (NO_DESCRIPTION if result.title_only else ""),
         COL_PUBLISHED: p.published_at.date().isoformat() if p.published_at else "",
-        COL_APPLY_TYPE: "Gupy" if p.source == "gupy" else "Site externo",
+        COL_APPLY_TYPE: APPLY_TYPES.get(p.source, "Site externo"),
         COL_ID: p.key,
         COL_STATUS: NEW_STATUS,
     }

@@ -6,6 +6,7 @@ description = "Busca vagas em fontes configuráveis, filtra por palavras-chave e
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "pydantic>=2.7",
     "requests>=2.34.2",
     "weasyprint>=70.0",

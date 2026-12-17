@@ -96,3 +96,4 @@ class ScoredPosting:
     matched: list[str] = field(default_factory=list)
     title_matched: list[str] = field(default_factory=list)
     match: MatchResult | None = None
+    title_only: bool = False  # a fonte não trouxe a descrição: só o título foi avaliado

@@ -1,4 +1,4 @@
-"""Busca: fetch → dedupe → perfil → regras → novas? → match → notify → vistas e mapa
+"""Busca: fetch → dedupe → perfil → regras → novas? → descrição → match → notify → vistas e mapa
 de habilidades → report.
 
 Com `notify` (o cron), as vagas novas entram no pipeline em disco (veja pipeline.py) e cada etapa
@@ -8,9 +8,10 @@ grava o que fez. Sem `notify`, a execução é só uma consulta e não mexe nele
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
+from busca_vagas.application.ports.descriptions import DescriptionFinder
 from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
 from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
 from busca_vagas.application.ports.skills import SkillsBoard, SkillsBoardError
@@ -20,7 +21,7 @@ from busca_vagas.application.use_cases.alerts import AlertState
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, Stage
 from busca_vagas.application.use_cases.skills import SkillsCatalog
-from busca_vagas.domain.filtering import passes_profile, rank, score
+from busca_vagas.domain.filtering import passes_profile, rank, same_job_key, score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
 
@@ -52,6 +53,7 @@ class SearchJobsService:
         catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
         skills_board: SkillsBoard | None = None,  # quadro externo de habilidades (Notion)
         skills_min_postings: int = 2,
+        finder: DescriptionFinder | None = None,  # completa as vagas sem descrição
         max_minutes: float = 25,  # depois disso não começa outra vaga: fica para a próxima execução
         workers: int = 4,  # consultas simultâneas a cada plataforma
         clock: Callable[[], datetime] = datetime.now,
@@ -66,6 +68,7 @@ class SearchJobsService:
         self._catalog = catalog
         self._skills_board = skills_board
         self._skills_min_postings = skills_min_postings
+        self._finder = finder
         self._max_seconds = max_minutes * 60
         self._monotonic = monotonic
         self._workers = workers
@@ -89,7 +92,7 @@ class SearchJobsService:
                     discovered_failures.append(str(postings))
                 else:
                     errors.append(Issue(spec.source.name, str(postings)))
-                continue
+                postings = postings.postings
             total += len(postings)
             for p in postings:
                 candidates.setdefault(p.key, (p, spec.profile))
@@ -106,10 +109,14 @@ class SearchJobsService:
 
         # [3] perfil e [4] regras
         results: list[ScoredPosting] = []
+        # a mesma vaga numa fonte com descrição vale mais que a do alerta por e-mail
+        described = {same_job_key(p) for p, _ in candidates.values() if p.description}
         for posting, profile in candidates.values():
+            if not posting.description and same_job_key(posting) in described:
+                continue
             if not passes_profile(posting, profile, self._rules, now):
                 continue
-            if (scored := score(posting, self._rules)) is not None:
+            if (scored := score(posting, self._rules, profile.allow_missing_description)) is not None:
                 results.append(scored)
 
         # [5] novas?
@@ -132,8 +139,9 @@ class SearchJobsService:
             with self._store.batch():
                 for r in new:
                     if r.posting.key not in pipeline:
-                        pipeline.add(r, Stage.MATCH)
+                        pipeline.add(r, self._first_stage(r))
             # [6] cada etapa processa as vagas que estão nela, inclusive as de execuções anteriores
+            errors += self._find_descriptions(pipeline, now)
             if request.match:
                 errors += self._evaluate(pipeline)
                 errors += self._match_now(known)
@@ -149,8 +157,49 @@ class SearchJobsService:
 
     # --- etapas do pipeline ----------------------------------------------------------------
 
+    def _first_stage(self, r: ScoredPosting) -> Stage:
+        if not r.title_only:
+            return Stage.MATCH
+        return Stage.DESCRIPTION if self._finder else Stage.NOTIFY
+
     def _out_of_time(self) -> bool:
         return self._monotonic() >= self._deadline
+
+    def _find_descriptions(self, pipeline: Pipeline, now: datetime) -> list[Issue]:
+        """Troca a vaga sem descrição pela mesma vaga na página da empresa, quando existe."""
+        last_error = ""
+        for item in pipeline.items(Stage.DESCRIPTION):
+            if self._out_of_time():
+                break
+            original = item.result.posting
+            try:
+                found = self._finder.find(original) if self._finder else None
+            except SourceError as e:
+                item.attempts, item.error = item.attempts + 1, str(e)
+                last_error = str(e)
+                if item.attempts >= MAX_ATTEMPTS:
+                    item.move(Stage.NOTIFY)
+                pipeline.save(item)
+                continue
+            if found is None:  # segue só com o título
+                item.move(Stage.NOTIFY)
+                pipeline.save(item)
+                continue
+            # daqui em diante ela é a vaga da empresa: agora dá para exigir a palavra obrigatória
+            found = replace(
+                found,
+                country=found.country or original.country,
+                location=found.location or original.location,
+                workplace_type=found.workplace_type or original.workplace_type,
+            )
+            scored = score(found, self._rules)
+            duplicated = found.key in pipeline or self._store.has(SEEN_NAMESPACE, found.key)
+            if scored and not duplicated:
+                pipeline.add(scored, Stage.MATCH)
+            outcome = {"same_as": found.key} if scored else {"discarded": "a descrição não passou no filtro"}
+            self._store.set(SEEN_NAMESPACE, item.key, {"first_seen": now.isoformat(), **outcome})
+            pipeline.remove(item.key)
+        return [Issue("descrição das vagas por e-mail", last_error)] if last_error else []
 
     def _evaluate(self, pipeline: Pipeline) -> list[Issue]:
         """Nota da IA. Cada resultado é gravado na hora; as que faltarem ficam para a próxima."""
@@ -205,6 +254,8 @@ class SearchJobsService:
     def _match_now(self, results: list[ScoredPosting]) -> list[Issue]:
         errors, streak = [], 0
         for r in results:
+            if r.title_only:  # sem descrição, a nota da IA seria um chute
+                continue
             if streak >= MAX_AI_FAILURES:
                 break
             r.match = self._matcher.match(r.posting)
@@ -264,7 +315,7 @@ class SearchJobsService:
         with self._store.batch():
             for item in done:
                 self._store.set(SEEN_NAMESPACE, item.key, {"first_seen": item.queued_at or now.isoformat()})
-                if self._catalog:
+                if self._catalog and not item.result.title_only:
                     self._catalog.record(item.result)
                 pipeline.remove(item.key)
         if self._catalog and done:  # habilidades e prioridades recalculadas com as vagas novas

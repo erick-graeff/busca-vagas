@@ -1,10 +1,17 @@
+from collections.abc import Sequence
 from typing import Protocol
 
 from busca_vagas.domain.models import Posting
 
 
 class SourceError(Exception):
-    """Falha ao buscar vagas numa fonte (rede, formato inesperado...)."""
+    """Falha ao buscar vagas numa fonte (rede, formato inesperado...).
+
+    `postings`: o que deu para aproveitar apesar da falha."""
+
+    def __init__(self, message: str, postings: Sequence[Posting] = ()):
+        super().__init__(message)
+        self.postings = list(postings)
 
 
 class JobSource(Protocol):

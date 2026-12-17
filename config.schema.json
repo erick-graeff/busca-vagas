@@ -483,6 +483,12 @@
           "description": "Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
           "title": "English Needs Latam Or Remote",
           "type": "boolean"
+        },
+        "allow_missing_description": {
+          "default": false,
+          "description": "Aceita vagas sem descrição julgando só o título, sem exigir as palavras de `filter.required` nem avaliar com IA. Para a fonte `linkedin_email`.",
+          "title": "Allow Missing Description",
+          "type": "boolean"
         }
       },
       "title": "ProfileConfig",
@@ -523,10 +529,10 @@
     },
     "SourceConfig": {
       "additionalProperties": true,
-      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: [\"python\",\n\"backend\"]), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"), `state` (opcional,\nex.: \"Santa Catarina\"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),\n`since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),\n`timeout` (s, padrão 30).\ngreenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.\nashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.\nsmartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:\n\"br\"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),\n`max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.\ninhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.",
+      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: [\"python\",\n\"backend\"]), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"), `state` (opcional,\nex.: \"Santa Catarina\"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),\n`since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),\n`timeout` (s, padrão 30).\ngreenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.\nashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.\nsmartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:\n\"br\"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),\n`max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.\ninhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.\nlinkedin_email: alertas de vaga do LinkedIn lidos do seu Gmail (antes: `busca-vagas gmail\n--login`); `since_days` (padrão 3, máx. 30), `timeout`. Os e-mails não trazem a descrição: use\num perfil com `allow_missing_description`.",
       "properties": {
         "type": {
-          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', 'smartrecruiters', 'inhire'.",
+          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', 'smartrecruiters', 'inhire', 'linkedin_email'.",
           "title": "Type",
           "type": "string"
         },

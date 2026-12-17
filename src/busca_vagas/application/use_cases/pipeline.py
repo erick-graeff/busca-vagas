@@ -4,7 +4,7 @@ Cada passo lê as vagas que estão na sua etapa e grava o resultado na hora. Ass
 interrompida (tempo, IA sem cota, PC desligado) continua de onde parou, mesmo que a vaga já tenha
 saído da fonte. Quem termina sai daqui e vai para as vistas ("seen").
 
-    avaliar ─▶ notificar ─▶ (vistas)
+    descricao ─▶ avaliar ─▶ notificar ─▶ (vistas)
 """
 
 from collections.abc import Callable
@@ -21,6 +21,7 @@ PIPELINE_NAMESPACE = "pipeline"
 
 
 class Stage(StrEnum):
+    DESCRIPTION = "descricao"  # veio sem descrição: procurar a mesma vaga na página da empresa
     MATCH = "avaliar"  # falta a nota da IA
     NOTIFY = "notificar"  # pronta: falta entregar a algum notificador
 
@@ -79,6 +80,7 @@ def _dump(item: PipelineItem) -> dict[str, Any]:
         "score": r.score,
         "matched": r.matched,
         "title_matched": r.title_matched,
+        "title_only": r.title_only,
         "match": asdict(r.match) if r.match else None,
         "posting": posting_to_dict(r.posting),
     }
@@ -96,6 +98,7 @@ def _load(data: dict[str, Any]) -> PipelineItem:
             score=data["score"],
             matched=data["matched"],
             title_matched=data["title_matched"],
+            title_only=data["title_only"],
             match=result_from_dict(data["match"]) if data["match"] else None,
         ),
     )

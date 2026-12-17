@@ -250,6 +250,40 @@ def test_stops_at_the_time_limit(rules):
     assert len(report.results) == 2 and report.pending == 8
 
 
+def test_description_comes_from_the_company_page(rules):
+    from dataclasses import replace
+
+    from busca_vagas.application.ports.sources import SourceError
+
+    titles = {"1": "Senior Software Developer", "2": "Senior Backend Developer", "3": "Senior Developer"}
+    alerts = [make_posting(source="linkedin", id=i, title=t, description="") for i, t in titles.items()]
+    down = make_posting(source="linkedin", id="4", title="Senior Software Engineer Developer", description="")
+
+    class Finder:
+        def find(self, posting):
+            if posting.id == "4":
+                raise SourceError("fora do ar")
+            text = {"1": "Python e AWS", "2": "Só Ruby"}.get(posting.id)
+            return replace(posting, source="lever", description=text) if text else None
+
+    store, llm = InMemoryStore(), FakeLLM()
+    profile = replace(PROFILE, allow_missing_description=True)
+    report = SearchJobsService(
+        sources=[SourceSpec(FakeSource([*alerts, down]), profile)],
+        rules=rules,
+        store=store,
+        matcher=MatchJobs(llm, store, "{title}", "cv"),
+        finder=Finder(),
+    ).run(CRON)
+    assert {r.posting.key: r.title_only for r in report.results} == {
+        "lever:acme:1": False,  # achada, avaliada com a descrição
+        "linkedin:acme:3": True,  # não achada: segue só com o título
+    }
+    assert len(llm.calls) == 1 and report.pending == 1  # a 4 tenta de novo na próxima
+    assert store.get("seen", "linkedin:acme:1")["same_as"] == "lever:acme:1"
+    assert "discarded" in store.get("seen", "linkedin:acme:2")
+
+
 def test_discovered_sources_only_alert_when_most_fail(rules):
     def run(*failures):
         specs = [
@@ -301,6 +335,27 @@ def test_requests_per_platform_are_limited(rules):
         SearchRequest()
     )
     assert 1 < peak <= 4
+
+
+def test_postings_without_description(rules):
+    from dataclasses import replace
+
+    alerts = replace(PROFILE, allow_missing_description=True)
+    postings = [
+        make_posting(id="1", company="Cast", title="Senior Software Developer", description=""),
+        make_posting(id="2", company="Cast", title="Senior Sales Developer", description=""),
+        make_posting(id="3", company="ACME Inc.", title="Senior Python Developer", description=""),
+    ]
+    full = make_posting(id="9", company="acme-inc", source="lever")
+    specs = [SourceSpec(FakeSource(postings), alerts), SourceSpec(FakeSource([full], "lever:x"), PROFILE)]
+    store, llm = InMemoryStore(), FakeLLM()
+    report = service(rules, sources=specs, store=store, llm=llm).run(SearchRequest(match=True, notify=True))
+    # a 2 cai pelo título; a 3 já veio com descrição de outra fonte
+    assert [(r.posting.id, r.title_only) for r in report.results] == [("9", False), ("1", True)]
+    assert len(llm.calls) == 1 and report.results[1].match is None  # sem descrição, sem nota da IA
+    assert store.has("seen", postings[0].key)  # avisada uma vez só
+    strict = [SourceSpec(FakeSource(postings[:1]), PROFILE)]
+    assert service(rules, sources=strict).run(SearchRequest()).results == []
 
 
 def test_free_quota_pauses_the_ai_until_it_is_back(rules):

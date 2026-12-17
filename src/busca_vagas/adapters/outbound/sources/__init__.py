@@ -12,6 +12,7 @@ from busca_vagas.adapters.outbound.sources.greenhouse import GreenhouseSource
 from busca_vagas.adapters.outbound.sources.gupy import GupySource
 from busca_vagas.adapters.outbound.sources.inhire import InhireSource
 from busca_vagas.adapters.outbound.sources.lever import LeverSource
+from busca_vagas.adapters.outbound.sources.linkedin_email import LinkedInEmailSource
 from busca_vagas.adapters.outbound.sources.smartrecruiters import SmartRecruitersSource
 from busca_vagas.application.ports.sources import JobSource
 
@@ -22,4 +23,5 @@ SOURCE_TYPES: dict[str, Callable[[Mapping[str, Any]], JobSource]] = {
     AshbySource.type: AshbySource.from_options,
     SmartRecruitersSource.type: SmartRecruitersSource.from_options,
     InhireSource.type: InhireSource.from_options,
+    LinkedInEmailSource.type: LinkedInEmailSource.from_options,
 }

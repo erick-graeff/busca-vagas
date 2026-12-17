@@ -18,6 +18,8 @@ Fontes suportadas hoje:
 - **Ashby:** qualquer empresa em `jobs.ashbyhq.com/<empresa>` (ex.: `nubank`).
 - **SmartRecruiters:** qualquer empresa em `jobs.smartrecruiters.com/<empresa>`. A descrição exige
   uma requisição por vaga: em empresas grandes, use `country` e `query` para a API filtrar antes.
+- **LinkedIn, pelos alertas por e-mail:** lê no seu Gmail os alertas de vaga que o LinkedIn manda
+  ([como configurar](#vagas-por-e-mail-linkedin)). Nada é consultado no LinkedIn.
 - **InHire:** ATS brasileiro, qualquer empresa em `<empresa>.inhire.app` (ex.: `dock`). Também
   busca a descrição vaga a vaga (`max_details`).
 
@@ -81,7 +83,7 @@ Com `--notify`, cada vaga nova é gravada em `data/pipeline.json` com a etapa em
 passo lê as vagas da sua etapa e grava o resultado na hora:
 
 ```
-avaliar ─▶ notificar ─▶ vistas (data/seen.json)
+descricao ─▶ avaliar ─▶ notificar ─▶ vistas (data/seen.json)
 ```
 
 - **Muitas vagas de uma vez:** depois de `max_minutes` (padrão 25) a execução não começa outra
@@ -274,6 +276,56 @@ ou se outra está em andamento, então o cron pode tentar várias vezes no dia:
 No `run --refresh`, cada empresa encontrada é consultada no máximo a cada `refresh_hours`
 (padrão 6). Falhas isoladas delas não geram aviso; só quando mais da metade falha.
 
+### Vagas por e-mail (LinkedIn)
+
+A fonte `linkedin_email` lê os alertas de vaga que chegam no seu Gmail, com acesso **só de
+leitura**. A API do Gmail é gratuita e não pede cartão nem conta de faturamento.
+
+1. No [Google Cloud](https://console.cloud.google.com/projectcreate), crie um projeto.
+2. Ative a [API do Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com) nele.
+3. Em [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure o app no
+   **modo pessoal** (só para a sua conta, sem verificação). Se só aparecer "Externo", use-o e
+   publique o app ("Em produção"): em "Teste", a autorização vence a cada 7 dias.
+4. Em [Clientes](https://console.cloud.google.com/auth/clients), crie um do tipo **App para
+   computador**, baixe o JSON e salve como `data/gmail/credentials.json`.
+5. Autorize e confira o que é lido dos e-mails:
+
+```bash
+uv run busca-vagas gmail --login   # abre o navegador; depois lista as vagas dos alertas
+uv run busca-vagas gmail --days 7  # só lista, sem filtrar
+```
+
+6. Adicione o perfil e a fonte na config:
+
+```json
+"profiles": {"alertas": {"levels": ["pleno", "senior"], "remote_only": true, "allow_missing_description": true}},
+"sources": [{"type": "linkedin_email", "since_days": 3, "profile": "alertas"}]
+```
+
+O alerta só traz título, empresa, local e link. A descrição é procurada na página da própria
+empresa: vaga com o mesmo título na Gupy ou, se a empresa estiver nas listas públicas, no
+Greenhouse, Lever ou Ashby. Quando acha, a vaga segue o caminho normal (palavra obrigatória, nota da
+IA, mapa de habilidades) com o link da empresa. Quando não acha, é julgada só pelo título, por causa
+do `allow_missing_description`, e chega sem nota. Para o currículo, copie a descrição para um
+arquivo: `busca-vagas cv linkedin:Empresa:123 --file vaga.txt`.
+
+A página da vaga no LinkedIn não é lida: o `robots.txt` e os termos de uso dele proíbem acesso
+automatizado.
+
+**Quando o LinkedIn muda o e-mail:** todo link de vaga precisa render título, empresa e local. Se
+algum não render, as outras vagas seguem, chega um aviso (uma vez) e uma amostra sem dados pessoais
+fica em `data/gmail/falhas/`. Para corrigir:
+
+1. `busca-vagas gmail --check` lista as amostras que falham e diz o que pedir ao agente de código.
+2. Ajuste `read_email` com a amostra como fixture e rode o `--check` de novo: as já lidas são apagadas.
+3. Os e-mails dos últimos `since_days` dias são relidos sozinhos no próximo `run`.
+
+`busca-vagas gmail --save-samples` salva e-mails bons, também sem dados pessoais, para os testes.
+
+A autorização para de valer se você trocar a senha do Google, revogar o acesso em
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions) ou passar 6 meses sem
+usar. A fonte então falha com um aviso, e basta rodar o `--login` de novo.
+
 ### Currículo adaptado por vaga
 
 `busca-vagas cv` adapta o seu currículo para uma vaga com IA e grava `.md`, `.html` e `.pdf` em
@@ -410,8 +462,8 @@ As dependências apontam sempre para dentro: `adapters → application → domai
  [3] perfil         país · remoto · senioridade
  [4] regras         título · stacks · palavra obrigatória · pontuação
  [5] novas?         --new-only: descarta as já vistas
- [6] match IA       --match: prompt + currículo → LLMClient → JSON (com cache); com --notify, cada
-                    vaga tem a etapa gravada em data/pipeline.json
+ [6] descrição e    --match: prompt + currículo → LLMClient → JSON (com cache); com --notify, cada
+     match IA       vaga tem a etapa gravada em data/pipeline.json
  [7] notify         --notify: cada notificador recebe as vagas que ainda não recebeu + falhas novas
  [8] marcar vistas  só com --notify, e só as entregues a todos; grava as vagas em data/db e
                     recalcula o mapa de habilidades
@@ -457,6 +509,9 @@ um teste avisa se ele ficar desatualizado).
   e `cv.mask` esconde outros termos (ex.: o nome do empregador).
   Os modelos gratuitos do opencode rodam num serviço externo.
 - O opencode roda numa pasta temporária, então o agente não enxerga os arquivos do projeto.
+- O acesso ao Gmail é só de leitura, e a fonte só busca os e-mails de vagas do LinkedIn. A autorização
+  fica em `data/gmail/token.json`, legível só pelo seu usuário: quem tiver esse arquivo e o
+  `credentials.json` consegue ler o seu e-mail.
 - O token do bot dá controle total sobre ele: guarde-o em variável de ambiente, não no git. As
   mensagens de erro nunca mostram o token.
 - `config.json`, `data/`, `curriculo*` e as saídas ficam fora do git (veja o `.gitignore`).

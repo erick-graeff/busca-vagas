@@ -9,6 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 from busca_vagas.adapters.outbound.discovery import AggregatorDirectory, BoardProber
+from busca_vagas.adapters.outbound.gmail import GmailError, login
 from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
@@ -18,6 +19,8 @@ from busca_vagas.adapters.outbound.resume.html_pdf import HtmlPdfRenderer
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
 from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
+from busca_vagas.adapters.outbound.sources.finder import CompanyPageFinder
+from busca_vagas.adapters.outbound.sources.linkedin_email import LinkedInEmailSource
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
@@ -77,7 +80,7 @@ def build_search(
     for src in config.sources:
         factory = _registered(SOURCE_TYPES, "tipo de fonte", src.type)
         try:
-            source = factory(src.options)
+            source = factory({**src.options, "data_dir": config.data_dir})
         except ValueError as e:
             raise ConfigError(str(e)) from e
         sources.append(
@@ -100,6 +103,9 @@ def build_search(
         except ValueError as e:
             raise ConfigError(str(e)) from e
 
+    by_email = any(s.type == LinkedInEmailSource.type for s in config.sources)
+    finder = CompanyPageFinder(AggregatorDirectory(), store) if by_email else None
+
     notion = _notion_options(config) if notify else None
     sync_skills = bool(notion and notion.get("sync_skills"))
     return SearchJobsService(
@@ -114,11 +120,26 @@ def build_search(
         skills_min_postings=skills_min_postings(config),
         workers=config.workers,
         max_minutes=config.max_minutes,
+        finder=finder,
     )
 
 
 def build_pipeline(config: AppConfig) -> Pipeline:
     return Pipeline(JsonStore(config.data_dir))
+
+
+def gmail_login(config: AppConfig, open_url: Callable[[str], None]) -> Path:
+    try:
+        return login(config.data_dir, open_url)
+    except GmailError as e:
+        raise ConfigError(str(e)) from e
+
+
+def build_linkedin_email(config: AppConfig, since_days: int) -> LinkedInEmailSource:
+    try:
+        return LinkedInEmailSource.from_options({"data_dir": config.data_dir, "since_days": since_days})
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
 
 
 def _discovered_sources(

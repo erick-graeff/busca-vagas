@@ -1,5 +1,7 @@
 """Filtro determinístico de vagas. Funções puras, parametrizadas por FilterRules/SearchProfile."""
 
+import re
+import unicodedata
 from datetime import datetime, timedelta
 
 from busca_vagas.domain.hiring import can_apply, guess_language
@@ -41,8 +43,25 @@ def title_passes(title: str, rules: FilterRules) -> bool:
     return not (rules.stack_exclude and rules.stack_exclude.search(title) and not required_in_title)
 
 
-def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
-    """Pontua a vaga, ou None se ela não passar nas regras de título/stack/palavra obrigatória."""
+def plain(text: str) -> str:
+    """Só letras e números, sem acento nem maiúsculas, para comparar nomes e títulos."""
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", ascii_text.lower())
+
+
+def same_job_key(posting: Posting) -> tuple[str, str]:
+    """Para reconhecer a mesma vaga em fontes diferentes."""
+    return plain(posting.company), plain(posting.title)
+
+
+def score(
+    posting: Posting, rules: FilterRules, allow_missing_description: bool = False
+) -> ScoredPosting | None:
+    """Pontua a vaga, ou None se ela não passar nas regras de título/stack/palavra obrigatória.
+
+    Com `allow_missing_description`, uma vaga sem descrição não precisa citar a palavra
+    obrigatória: o título costuma não dizer a linguagem."""
+    title_only = allow_missing_description and not posting.description
     title = posting.title
     if not title_passes(title, rules):
         return None
@@ -63,7 +82,7 @@ def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
         if in_title:
             title_matched.append(kw.name)
 
-    if not matched:  # nenhuma palavra obrigatória
+    if not matched and not title_only:  # nenhuma palavra obrigatória
         return None
 
     for kw in rules.keywords:
@@ -75,7 +94,9 @@ def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
         if in_title:
             title_matched.append(kw.name)
 
-    return ScoredPosting(posting=posting, score=total, matched=matched, title_matched=title_matched)
+    return ScoredPosting(
+        posting=posting, score=total, matched=matched, title_matched=title_matched, title_only=title_only
+    )
 
 
 def rank(results: list[ScoredPosting]) -> list[ScoredPosting]:
