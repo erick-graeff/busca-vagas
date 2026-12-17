@@ -94,7 +94,7 @@ class SearchJobsService:
                 if spec.discovered:
                     discovered_failures.append(str(postings))
                 else:
-                    errors.append(Issue(spec.source.name, str(postings)))
+                    errors += [Issue(k or spec.source.name, v) for k, v in postings.problems.items()]
                 postings = postings.postings
             total += len(postings)
             for p in postings:

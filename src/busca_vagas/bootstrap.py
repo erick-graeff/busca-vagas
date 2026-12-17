@@ -9,7 +9,7 @@ from importlib import resources
 from pathlib import Path
 
 from busca_vagas.adapters.outbound.discovery import AggregatorDirectory, BoardProber
-from busca_vagas.adapters.outbound.gmail import GmailError, login
+from busca_vagas.adapters.outbound.gmail import GmailClient, GmailError, login
 from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
@@ -135,6 +135,10 @@ def gmail_login(config: AppConfig, open_url: Callable[[str], None]) -> Path:
         return login(config.data_dir, open_url)
     except GmailError as e:
         raise ConfigError(str(e)) from e
+
+
+def build_gmail(config: AppConfig) -> GmailClient:
+    return GmailClient(config.data_dir)
 
 
 def build_linkedin_email(config: AppConfig, since_days: int) -> LinkedInEmailSource:

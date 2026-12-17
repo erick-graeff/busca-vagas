@@ -392,3 +392,18 @@ def test_free_quota_pauses_the_ai_until_it_is_back(rules):
     assert all(i["attempts"] == 0 for i in store.items("pipeline").values())
     llm.left = 10
     assert len(run(61).results) == 3 and store.items("pipeline") == {}
+
+
+def test_each_problem_of_a_source_is_its_own_issue(rules):
+    from busca_vagas.application.ports.sources import SourceError
+
+    class Expiring(FakeSource):
+        def fetch(self):
+            raise SourceError("a · b", [make_posting()], {"": "formato novo", "prazo": "vence amanhã"})
+
+    report = service(rules, sources=[SourceSpec(Expiring([], "mail:x"), PROFILE)]).run(SearchRequest())
+    assert [(i.subject, i.message) for i in report.errors] == [
+        ("mail:x", "formato novo"),
+        ("prazo", "vence amanhã"),
+    ]
+    assert len(report.results) == 1

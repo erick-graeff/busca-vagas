@@ -16,6 +16,7 @@ import secrets
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,10 @@ LOGIN_TIMEOUT = 300  # segundos para a pessoa autorizar no navegador
 
 class GmailError(Exception):
     pass
+
+
+class GmailAuthError(GmailError):
+    """Só se resolve com a pessoa autorizando de novo (`gmail --login`)."""
 
 
 @dataclass(frozen=True)
@@ -75,7 +80,7 @@ def _post_token(data: Mapping[str, str], timeout: float) -> dict[str, Any]:
     if not response.ok or "access_token" not in body:
         error = body.get("error", response.status_code) if isinstance(body, dict) else response.status_code
         if error == "invalid_grant":
-            raise GmailError(f"a autorização do Gmail expirou ou foi revogada: rode `{LOGIN_COMMAND}`")
+            raise GmailAuthError(f"a autorização do Gmail expirou ou foi revogada: rode `{LOGIN_COMMAND}`")
         raise GmailError(f"o login do Google recusou o pedido: {error}")
     return body
 
@@ -155,6 +160,12 @@ class GmailClient:
     def __init__(self, data_dir: Path, timeout: float = 30):
         self._data_dir = Path(data_dir)
         self._timeout = timeout
+        self.expires_at: datetime | None = None  # fim da autorização, conhecido depois do 1º acesso
+
+    def check_access(self) -> datetime | None:
+        """Confere a autorização sem ler e-mails. Devolve quando ela vence (None = sem prazo)."""
+        self._access_token()
+        return self.expires_at
 
     def search(self, query: str, limit: int = 200) -> list[Message]:
         """Mensagens que casam com a busca (mesma sintaxe da caixa de busca), da mais nova para a
@@ -176,9 +187,13 @@ class GmailClient:
         try:
             refresh = json.loads(token_path(self._data_dir).read_text(encoding="utf-8"))["refresh_token"]
         except (OSError, ValueError, KeyError, TypeError):
-            raise GmailError(f"Gmail ainda não autorizado: rode `{LOGIN_COMMAND}`") from None
+            raise GmailAuthError(f"Gmail ainda não autorizado: rode `{LOGIN_COMMAND}`") from None
         data = {**client, "refresh_token": refresh, "grant_type": "refresh_token"}
-        return _post_token(data, self._timeout)["access_token"]
+        body = _post_token(data, self._timeout)
+        # só vem quando há prazo: num app em modo de teste, 7 dias depois do login
+        left = body.get("refresh_token_expires_in")
+        self.expires_at = datetime.now() + timedelta(seconds=left) if isinstance(left, int) else None
+        return body["access_token"]
 
     def _get(self, url: str, params: Mapping[str, str], headers: Mapping[str, str]) -> dict[str, Any]:
         try:
@@ -188,6 +203,8 @@ class GmailClient:
             raise GmailError(f"falha ao consultar o Gmail ({type(e).__name__})") from None
         if not response.ok:
             detail = (body.get("error") or {}).get("message", "") if isinstance(body, dict) else ""
+            if response.status_code == 401:
+                raise GmailAuthError(f"o Gmail recusou a autorização: rode `{LOGIN_COMMAND}`")
             raise GmailError(f"a API do Gmail respondeu {response.status_code}: {detail}".rstrip(": "))
         return body
 

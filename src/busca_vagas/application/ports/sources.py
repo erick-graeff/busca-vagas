@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from busca_vagas.domain.models import Posting
@@ -7,11 +7,16 @@ from busca_vagas.domain.models import Posting
 class SourceError(Exception):
     """Falha ao buscar vagas numa fonte (rede, formato inesperado...).
 
-    `postings`: o que deu para aproveitar apesar da falha."""
+    `postings`: o que deu para aproveitar apesar da falha.
+    `problems`: assunto -> mensagem, quando há falhas de tipos diferentes a avisar em separado. O
+    assunto '' é a própria fonte. Sem ele, vale só a mensagem."""
 
-    def __init__(self, message: str, postings: Sequence[Posting] = ()):
+    def __init__(
+        self, message: str, postings: Sequence[Posting] = (), problems: Mapping[str, str] | None = None
+    ):
         super().__init__(message)
         self.postings = list(postings)
+        self.problems = dict(problems or {"": message})
 
 
 class JobSource(Protocol):

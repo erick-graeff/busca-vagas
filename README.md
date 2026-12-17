@@ -293,7 +293,8 @@ leitura**. A API do Gmail é gratuita e não pede cartão nem conta de faturamen
 2. Ative a [API do Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com) nele.
 3. Em [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure o app no
    **modo pessoal** (só para a sua conta, sem verificação). Se só aparecer "Externo", use-o e
-   publique o app ("Em produção"): em "Teste", a autorização vence a cada 7 dias.
+   publique o app ("Em produção", não exige Google Workspace). Em "Teste", inclua o seu e-mail em
+   "Usuários de teste"; a autorização [vence a cada 7 dias](#renovar-o-acesso-ao-gmail).
 4. Em [Clientes](https://console.cloud.google.com/auth/clients), crie um do tipo **App para
    computador**, baixe o JSON e salve como `data/gmail/credentials.json`.
 5. Autorize e confira o que é lido dos e-mails:
@@ -301,6 +302,7 @@ leitura**. A API do Gmail é gratuita e não pede cartão nem conta de faturamen
 ```bash
 uv run busca-vagas gmail --login   # abre o navegador; depois lista as vagas dos alertas
 uv run busca-vagas gmail --days 7  # só lista, sem filtrar
+uv run busca-vagas gmail --status  # o acesso vale? até quando?
 ```
 
 6. Adicione o perfil e a fonte na config:
@@ -330,9 +332,15 @@ fica em `data/gmail/falhas/`. Para corrigir:
 
 `busca-vagas gmail --save-samples` salva e-mails bons, também sem dados pessoais, para os testes.
 
-A autorização para de valer se você trocar a senha do Google, revogar o acesso em
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions) ou passar 6 meses sem
-usar. A fonte então falha com um aviso, e basta rodar o `--login` de novo.
+#### Renovar o acesso ao Gmail
+
+Com o app em "Teste", a autorização vence 7 dias depois de cada login. O `run` avisa 2 dias antes
+("prazo do acesso ao Gmail") e de novo se vencer ("acesso ao Gmail"); as outras fontes seguem. Para
+renovar, rode `busca-vagas gmail --login` ou, no Claude Code, peça `/renovar-gmail`. Os e-mails dos
+últimos `since_days` dias são relidos no próximo `run`, então nada se perde se você renovar nesse prazo.
+
+A autorização também para de valer se você trocar a senha do Google, revogar o acesso em
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions) ou passar 6 meses sem usar.
 
 ### Currículo adaptado por vaga
 
@@ -517,7 +525,8 @@ um teste avisa se ele ficar desatualizado).
   e `cv.mask` esconde outros termos (ex.: o nome do empregador).
   Os modelos gratuitos do opencode rodam num serviço externo.
 - O opencode roda numa pasta temporária, então o agente não enxerga os arquivos do projeto.
-- O acesso ao Gmail é só de leitura, e a fonte só busca os e-mails de vagas do LinkedIn. A autorização
+- O acesso ao Gmail é só de leitura, e a fonte só usa e-mails de `jobalerts-noreply@linkedin.com` e
+  `jobs-noreply@linkedin.com`. A autorização
   fica em `data/gmail/token.json`, legível só pelo seu usuário: quem tiver esse arquivo e o
   `credentials.json` consegue ler o seu e-mail.
 - O token do bot dá controle total sobre ele: guarde-o em variável de ambiente, não no git. As

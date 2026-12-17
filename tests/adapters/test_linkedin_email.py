@@ -2,6 +2,7 @@ import base64
 import json
 import stat
 import threading
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
@@ -12,7 +13,9 @@ from busca_vagas.adapters.inbound import cli
 from busca_vagas.adapters.outbound import gmail
 from busca_vagas.adapters.outbound.gmail import SCOPE, GmailClient, GmailError, Message
 from busca_vagas.adapters.outbound.sources.linkedin_email import (
+    ACCESS,
     ALERTS,
+    DEADLINE,
     SUGGESTIONS,
     LinkedInEmailSource,
     anonymize,
@@ -57,8 +60,8 @@ def test_parses_card_inside_a_single_link():
 
 
 class Inbox:
-    def __init__(self, *messages):
-        self.messages = messages
+    def __init__(self, *messages, expires_at=None):
+        self.messages, self.expires_at = messages, expires_at
 
     def search(self, query):
         assert "newer_than:3d" in query
@@ -73,6 +76,33 @@ def test_source_dedupes_alerts(tmp_path):
     assert len(LinkedInEmailSource(Inbox(message(ALERT), message(ALERT)), data_dir=tmp_path).fetch()) == 2
     assert LinkedInEmailSource(Inbox(), data_dir=tmp_path).fetch() == []
     assert LinkedInEmailSource(Inbox(message("<p>dicas</p>", SUGGESTIONS)), data_dir=tmp_path).fetch() == []
+
+
+def test_only_the_two_senders_are_read(tmp_path):
+    fakes = ("x@linkedin.com", f"{ALERTS}.golpe.com", f"a{SUGGESTIONS}")
+    inbox = Inbox(*(message(ALERT, sender) for sender in fakes))
+    assert LinkedInEmailSource(inbox, data_dir=tmp_path).fetch() == []
+    forged_name = Message("m", f'"{ALERTS}" <golpe@example.com>', "", 0, ALERT)
+    assert LinkedInEmailSource(Inbox(forged_name), data_dir=tmp_path).fetch() == []
+    assert len(LinkedInEmailSource(Inbox(message(ALERT, ALERTS.upper())), data_dir=tmp_path).fetch()) == 2
+
+
+def test_heading_of_similar_jobs_is_not_a_posting():
+    heading = f'<h2><a href="{LINK.format(99)}">Vagas semelhantes à de Dev Python na Acme</a></h2>'
+    reading = read_email(heading + card(11, "Dev Python", "Outra &middot; Brasil (Remoto)"))
+    assert [p.id for p in reading.postings] == ["11"] and reading.missing == []
+    assert read_email(f'<a href="{LINK.format(99)}">Dev Python</a>').missing == ["99"]  # este é falha
+
+
+def test_warns_before_the_access_expires(tmp_path):
+    def fetch(days):
+        inbox = Inbox(message(ALERT), expires_at=datetime.now() + timedelta(days=days))
+        return LinkedInEmailSource(inbox, data_dir=tmp_path).fetch()
+
+    assert len(fetch(3)) == 2
+    with pytest.raises(SourceError, match="renove com") as e:
+        fetch(1)
+    assert list(e.value.problems) == [DEADLINE] and len(e.value.postings) == 2  # as vagas seguem
 
 
 def test_new_layout_keeps_what_was_read_and_saves_a_sample(tmp_path, capsys):
@@ -170,3 +200,21 @@ def test_errors_say_what_to_do_without_leaking_secrets(tmp_path, data_dir, monke
     assert "secreto" not in str(e.value) and "shh" not in str(e.value)
     with pytest.raises(GmailError, match="credentials.json"):
         GmailClient(tmp_path / "vazio").search("x")
+
+
+def test_expired_access_has_its_own_alert_and_status_tells(data_dir, monkeypatch, capsys):
+    (data_dir / "gmail" / "token.json").write_text('{"refresh_token": "rt"}')
+    client = GmailClient(data_dir)
+    replies = [
+        _json({"access_token": "at", "refresh_token_expires_in": 90000}),
+        _json({"access_token": "at"}),
+        _json({"error": "invalid_grant"}, 400),
+        _json({"error": "invalid_grant"}, 400),
+    ]
+    monkeypatch.setattr(requests, "post", lambda *a, **k: replies.pop(0))
+    assert cli._gmail_status(client) == cli.EXIT_OK and "(faltam 1d 0h)" in capsys.readouterr().out
+    assert cli._gmail_status(client) == cli.EXIT_OK and "sem prazo" in capsys.readouterr().out
+    assert cli._gmail_status(client) == cli.EXIT_PARTIAL and "--login" in capsys.readouterr().err
+    with pytest.raises(SourceError) as e:
+        LinkedInEmailSource(client, data_dir=data_dir).fetch()
+    assert set(e.value.problems) == {ACCESS, DEADLINE}

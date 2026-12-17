@@ -101,7 +101,12 @@ def _parser() -> argparse.ArgumentParser:
         "nada. O acesso é só de leitura e fica salvo em <data_dir>/gmail/.",
     )
     _add_config(gmail)
-    gmail.add_argument("--login", action="store_true", help="autoriza o acesso no navegador")
+    gmail.add_argument("--login", action="store_true", help="autoriza (ou renova) o acesso no navegador")
+    gmail.add_argument(
+        "--status",
+        action="store_true",
+        help="diz se o acesso vale e até quando, sem ler e-mails (saída 2 = precisa do --login)",
+    )
     gmail.add_argument(
         "--check",
         action="store_true",
@@ -285,7 +290,7 @@ def _gmail(args: argparse.Namespace) -> int:
     import webbrowser
 
     from busca_vagas.adapters.outbound.sources.linkedin_email import save_sample
-    from busca_vagas.bootstrap import build_linkedin_email, gmail_login
+    from busca_vagas.bootstrap import build_gmail, build_linkedin_email, gmail_login
     from busca_vagas.config.loader import ConfigError, load_config
 
     def open_url(url: str) -> None:
@@ -296,6 +301,8 @@ def _gmail(args: argparse.Namespace) -> int:
         config = load_config(args.config)
         if args.login:
             print(f"acesso autorizado, salvo em {gmail_login(config, open_url)}\n")
+        if args.status:
+            return _gmail_status(build_gmail(config))
         source = build_linkedin_email(config, args.days)
         if args.check:
             return _check_samples(source.failures_dir)
@@ -322,6 +329,22 @@ def _gmail(args: argparse.Namespace) -> int:
     if problem:
         print(f"AVISO: {problem}", file=sys.stderr)
         return EXIT_PARTIAL
+    return EXIT_OK
+
+
+def _gmail_status(client) -> int:
+    from busca_vagas.adapters.outbound.gmail import GmailError
+
+    try:
+        expires_at = client.check_access()
+    except GmailError as e:
+        print(f"sem acesso: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    if expires_at is None:
+        print("acesso válido, sem prazo para vencer")
+    else:
+        left = expires_at - datetime.now()
+        print(f"acesso válido até {expires_at:%d/%m/%Y %H:%M} (faltam {left.days}d {left.seconds // 3600}h)")
     return EXIT_OK
 
 

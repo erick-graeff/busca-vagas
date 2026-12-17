@@ -12,6 +12,7 @@ Cada e-mail lido é conferido: se algum link de vaga ficar sem título, empresa 
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,13 @@ from urllib.parse import urlsplit
 from bs4 import BeautifulSoup, Tag
 from bs4.element import PreformattedString
 
-from busca_vagas.adapters.outbound.gmail import GmailClient, GmailError, Message
+from busca_vagas.adapters.outbound.gmail import (
+    LOGIN_COMMAND,
+    GmailAuthError,
+    GmailClient,
+    GmailError,
+    Message,
+)
 from busca_vagas.adapters.outbound.sources._common import (
     country_from_text,
     parse_date,
@@ -31,15 +38,22 @@ from busca_vagas.domain.models import Posting
 
 ALERTS = "jobalerts-noreply@linkedin.com"  # alertas que você criou
 SUGGESTIONS = "jobs-noreply@linkedin.com"  # recomendações ("Amplie sua pesquisa")
+SENDERS = frozenset({ALERTS, SUGGESTIONS})
 # as recomendações dividem o remetente com as confirmações de candidatura
 QUERY = (
     f"from:({ALERTS} OR {SUGGESTIONS}) newer_than:{{days}}d "
     '-subject:"sua candidatura" -subject:"your application"'
 )
+# assuntos dos avisos: separados da leitura dos e-mails, para um não esconder o outro
+ACCESS = "acesso ao Gmail"
+DEADLINE = "prazo do acesso ao Gmail"
+WARN_BEFORE = timedelta(days=2)  # cobre o domingo, quando o cron costuma não rodar
 JOB_URL = "https://www.linkedin.com/jobs/view/{id}/"
 
 _JOB_LINK = re.compile(r"^https://(?:[a-z]+\.)?linkedin\.com/(?:comm/)?jobs/view/(?:[^/?#]*-)?(\d+)")
 _BLOCKS = frozenset("a br div h1 h2 h3 h4 li p table tbody td th tr ul".split())
+# título da recomendação: o link é da vaga de referência, que não está no e-mail
+_HEADING = re.compile(r"(vagas (semelhantes|similares|parecidas)|similar jobs|jobs similar) ", re.I)
 _INVISIBLE = re.compile("[\u200b-\u200f\u034f\u00ad\ufeff]")
 
 
@@ -65,10 +79,15 @@ class LinkedInEmailSource:
         return f"{self.type}:gmail"
 
     def messages(self) -> list[Message]:
+        """Só o que veio dos dois endereços: a busca do Gmail também casa com trechos do remetente."""
         try:
-            return self._client.search(QUERY.format(days=self.since_days))
+            found = self._client.search(QUERY.format(days=self.since_days))
+        except GmailAuthError as e:
+            problems = {ACCESS: str(e), DEADLINE: "vencido ou sem autorização"}
+            raise SourceError(str(e), problems=problems) from e
         except GmailError as e:
             raise SourceError(str(e)) from e
+        return [m for m in found if parseaddr(m.sender)[1].lower() in SENDERS]
 
     def fetch(self) -> list[Posting]:
         found: dict[str, Posting] = {}
@@ -80,12 +99,18 @@ class LinkedInEmailSource:
             if reading.missing or (ALERTS in message.sender and not reading.postings):
                 broken += 1
                 save_sample(self.failures_dir, message)
-        if broken:  # o que foi lido segue em frente; a falha vira um aviso
-            raise SourceError(
+        problems = {}
+        if broken:
+            problems[""] = (
                 f"{broken} e-mail(s) com vagas que não reconheci (o LinkedIn mudou o formato?). "
-                "Amostras salvas: veja `busca-vagas gmail --check`",
-                postings=list(found.values()),
+                "Amostras salvas: veja `busca-vagas gmail --check`"
             )
+        expires_at = self._client.expires_at
+        if expires_at and expires_at - datetime.now() < WARN_BEFORE:
+            problems[DEADLINE] = f"vence em {expires_at:%d/%m %H:%M}: renove com `{LOGIN_COMMAND}`"
+        if problems:  # o que foi lido segue em frente; a falha vira um aviso
+            message = " · ".join(problems.values())
+            raise SourceError(message, postings=list(found.values()), problems=problems)
         return list(found.values())
 
 
@@ -102,6 +127,8 @@ def read_email(html: str, received_at: int = 0) -> Reading:
     linked: dict[str, None] = {}
     last: tuple[str, str] | None = None  # último texto com link de vaga: (id, texto)
     for link, text in _lines(_soup(html)):
+        if link and _HEADING.match(text):
+            continue
         if link:
             linked[link] = None
         if " · " in text and last:
