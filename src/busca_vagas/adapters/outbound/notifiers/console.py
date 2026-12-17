@@ -16,6 +16,8 @@ class ConsoleNotifier:
             f"{len(report.results)} vagas selecionadas de {report.total_fetched} buscadas ({n_new} novas)\n",
             file=out,
         )
+        if report.pending:
+            print(f"{report.pending} vagas na fila para a próxima execução\n", file=out)
         for r in report.results:
             p = r.posting
             new = " [NOVA]" if p.key in report.new_keys else ""

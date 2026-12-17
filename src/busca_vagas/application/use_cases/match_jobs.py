@@ -89,7 +89,7 @@ class MatchJobs:
         try:
             result = parse_response(self._llm.complete(prompt))
         except LLMError as e:
-            return MatchResult(error=str(e))
+            return MatchResult(error=str(e), retry_after=e.retry_after)
         if result.ok:  # falhas não são cacheadas, para serem retentadas
             self._store.set(CACHE_NAMESPACE, key, asdict(result))
         return result

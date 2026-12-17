@@ -18,6 +18,7 @@ from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
+from busca_vagas.application.use_cases.pipeline import Pipeline
 from busca_vagas.application.use_cases.search_jobs import SEEN_NAMESPACE, SearchJobsService, SourceSpec
 from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.application.use_cases.tailor_resume import TailorResume
@@ -105,7 +106,12 @@ def build_search(
         skills_board=build_skills_board(config) if sync_skills else None,
         skills_min_postings=skills_min_postings(config),
         workers=config.workers,
+        max_minutes=config.max_minutes,
     )
+
+
+def build_pipeline(config: AppConfig) -> Pipeline:
+    return Pipeline(JsonStore(config.data_dir))
 
 
 DB_DIR = "db"  # "banco" em JSON: data/db/<tabela>.json

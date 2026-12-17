@@ -1,10 +1,15 @@
-"""Pipeline: fetch → dedupe → perfil → regras → novas? → match → notify → marcar vistas e
-mapa de habilidades → report."""
+"""Busca: fetch → dedupe → perfil → regras → novas? → match → notify → vistas e mapa
+de habilidades → report.
 
+Com `notify` (o cron), as vagas novas entram no pipeline em disco (veja pipeline.py) e cada etapa
+grava o que fez. Sem `notify`, a execução é só uma consulta e não mexe nele.
+"""
+
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
 from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
@@ -13,12 +18,16 @@ from busca_vagas.application.ports.sources import JobSource, SourceError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
+from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, Stage
 from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.domain.filtering import passes_profile, rank, score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
 
 SEEN_NAMESPACE = "seen"
+AI_NAMESPACE = "ai"  # "paused_until": a IA recusou por cota e disse quando volta
+MAX_AI_FAILURES = 3  # falhas seguidas que indicam IA fora do ar ou sem cota: para por esta execução
+MAX_ATTEMPTS = 5  # falhas da própria vaga numa etapa; depois disso ela segue sem o resultado
 
 
 @dataclass(frozen=True)
@@ -42,8 +51,10 @@ class SearchJobsService:
         catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
         skills_board: SkillsBoard | None = None,  # quadro externo de habilidades (Notion)
         skills_min_postings: int = 2,
+        max_minutes: float = 25,  # depois disso não começa outra vaga: fica para a próxima execução
         workers: int = 4,  # consultas simultâneas a cada plataforma
         clock: Callable[[], datetime] = datetime.now,
+        monotonic: Callable[[], float] = time.monotonic,
     ):
         self._sources = sources
         self._rules = rules
@@ -54,6 +65,8 @@ class SearchJobsService:
         self._catalog = catalog
         self._skills_board = skills_board
         self._skills_min_postings = skills_min_postings
+        self._max_seconds = max_minutes * 60
+        self._monotonic = monotonic
         self._workers = workers
         self._clock = clock
 
@@ -62,6 +75,7 @@ class SearchJobsService:
             raise ValueError("match solicitado, mas nenhum matcher foi configurado")
 
         now = self._clock()
+        self._deadline = self._monotonic() + self._max_seconds
         errors: list[Issue] = []
 
         # [1] fetch e [2] dedupe por Posting.key (a primeira fonte que trouxer a vaga vence)
@@ -84,63 +98,170 @@ class SearchJobsService:
                 results.append(scored)
 
         # [5] novas?
-        new_keys = frozenset(
-            r.posting.key for r in results if not self._store.has(SEEN_NAMESPACE, r.posting.key)
-        )
-        if request.new_only:
-            results = [r for r in results if r.posting.key in new_keys]
+        new = [r for r in results if not self._store.has(SEEN_NAMESPACE, r.posting.key)]
+        known = [] if request.new_only else [r for r in results if r not in new]
 
-        # [6] match com IA
-        if request.match:
-            for r in results:
-                r.match = self._matcher.match(r.posting)
-                if not r.match.ok:
-                    errors.append(Issue(f"match {r.posting.key}", r.match.error))
-
-        report = SearchReport(
-            generated_at=now,
-            total_fetched=total,
-            results=rank(results),
-            new_keys=new_keys,
-            errors=errors,
-        )
-
-        # [7] notify (antes de marcar vistas: se a entrega falhar, as vagas voltam no próximo cron)
-        delivered = True
-        if request.notify:
-            alerts = AlertState(self._store)
-            report.new_issues, report.resolved = alerts.diff(errors)  # cada falha é avisada uma vez
-            current_issues = list(errors)
-            for notifier in self._notifiers:
-                try:
-                    notifier.notify(report)
-                except NotifierError as e:
-                    if is_critical(notifier):
-                        delivered = False
-                    errors.append(Issue(f"notificação {type(notifier).__name__}", str(e)))
-            if delivered:
-                alerts.replace(current_issues, now)
-
-        # [8] marcar vistas: só com --notify (uma execução manual não "consome" vagas que o cron
-        # ainda vai notificar) e, com match ativo, só as avaliadas com sucesso, para retentar as falhas
-        if request.notify and delivered:
-            marked = [r for r in results if r.posting.key in new_keys and (r.match is None or r.match.ok)]
-            for r in marked:
-                self._store.set(SEEN_NAMESPACE, r.posting.key, {"first_seen": now.isoformat()})
-                if self._catalog:
-                    self._catalog.record(r)
-            if self._catalog and marked:  # habilidades e prioridades recalculadas com as vagas novas
-                self._catalog.rebuild()
-                if self._skills_board:
-                    try:
-                        self._catalog.sync(self._skills_board, self._skills_min_postings)
-                    except SkillsBoardError as e:
-                        errors.append(Issue("habilidades no quadro", str(e)))
+        if not request.notify:  # só consulta: [6] match na hora, sem tocar no pipeline
+            shown = new + known
+            if request.match:
+                errors += self._match_now(shown)
+            report = SearchReport(
+                generated_at=now,
+                total_fetched=total,
+                results=rank(shown),
+                new_keys=frozenset(r.posting.key for r in new),
+                errors=errors,
+            )
+        else:
+            pipeline = Pipeline(self._store, self._clock)
+            with self._store.batch():
+                for r in new:
+                    if r.posting.key not in pipeline:
+                        pipeline.add(r, Stage.MATCH)
+            # [6] cada etapa processa as vagas que estão nela, inclusive as de execuções anteriores
+            if request.match:
+                errors += self._evaluate(pipeline)
+                errors += self._match_now(known)
+            ready = pipeline.items(Stage.NOTIFY)
+            if not request.match:  # sem IA nesta execução: entrega sem a nota
+                ready += pipeline.items(Stage.MATCH)
+            report = self._deliver(pipeline, ready, known, errors, total, now)
 
         # [9] report (console, arquivo), já com eventuais erros de notificação
         for reporter in self._reporters:
             reporter.notify(report)
         return report
+
+    # --- etapas do pipeline ----------------------------------------------------------------
+
+    def _out_of_time(self) -> bool:
+        return self._monotonic() >= self._deadline
+
+    def _evaluate(self, pipeline: Pipeline) -> list[Issue]:
+        """Nota da IA. Cada resultado é gravado na hora; as que faltarem ficam para a próxima."""
+        if not pipeline.items(Stage.MATCH):
+            return []
+        paused_until = self._store.get(AI_NAMESPACE, "paused_until")
+        if paused_until and self._clock() < datetime.fromisoformat(paused_until):
+            return [self._quota_issue(pipeline, paused_until)]
+
+        failed: list[PipelineItem] = []
+        streak, any_ok = 0, False
+        # as que já falharam vão para o fim, para não travar as outras
+        for item in sorted(pipeline.items(Stage.MATCH), key=lambda i: bool(i.error)):
+            if streak >= MAX_AI_FAILURES or self._out_of_time():
+                break
+            result = self._matcher.match(item.result.posting)
+            if result.retry_after is not None:  # cota: não é culpa da vaga, e insistir não adianta
+                paused_until = (self._clock() + timedelta(seconds=result.retry_after)).isoformat()
+                self._store.set(AI_NAMESPACE, "paused_until", paused_until)
+                return [self._quota_issue(pipeline, paused_until)]
+            if result.ok:
+                streak, any_ok = 0, True
+                item.result.match = result
+                item.move(Stage.NOTIFY)
+            else:
+                streak += 1
+                item.error = result.error
+                failed.append(item)
+            pipeline.save(item)
+        if not failed:
+            return []
+        last_error = failed[-1].error
+        if any_ok:  # a IA respondeu para outras: conta como falha da vaga
+            for item in failed:
+                item.attempts += 1
+                if item.attempts >= MAX_ATTEMPTS:
+                    item.move(Stage.NOTIFY)
+                pipeline.save(item)
+        waiting = len(pipeline.items(Stage.MATCH))
+        return [Issue("avaliação com IA", f"{waiting} vagas aguardam a próxima execução ({last_error})")]
+
+    @staticmethod
+    def _quota_issue(pipeline: Pipeline, paused_until: str) -> Issue:
+        waiting = len(pipeline.items(Stage.MATCH))
+        back = datetime.fromisoformat(paused_until)
+        return Issue(
+            "avaliação com IA",
+            f"a cota de uso acabou; {waiting} vagas aguardam na fila e voltam a ser avaliadas "
+            f"depois de {back:%d/%m %H:%M}",
+        )
+
+    def _match_now(self, results: list[ScoredPosting]) -> list[Issue]:
+        errors, streak = [], 0
+        for r in results:
+            if streak >= MAX_AI_FAILURES:
+                break
+            r.match = self._matcher.match(r.posting)
+            streak = 0 if r.match.ok else streak + 1
+            if not r.match.ok:
+                errors.append(Issue(f"match {r.posting.key}", r.match.error))
+            if r.match.retry_after is not None:
+                break
+        return errors
+
+    def _deliver(
+        self,
+        pipeline: Pipeline,
+        ready: list[PipelineItem],
+        known: list[ScoredPosting],
+        errors: list[Issue],
+        total: int,
+        now: datetime,
+    ) -> SearchReport:
+        """[7] notify: cada notificador recebe só o que ainda não recebeu. [8] As vagas entregues a
+        todos viram vistas e saem do pipeline; se um falhar, ele tenta de novo na próxima."""
+
+        def report_for(items: list[PipelineItem]) -> SearchReport:
+            return SearchReport(
+                generated_at=now,
+                total_fetched=total,
+                results=rank([i.result for i in items] + known),
+                new_keys=frozenset(i.key for i in items),
+                errors=errors,
+                pending=len(pipeline.items()) - len(ready),
+                new_issues=new_issues,
+                resolved=resolved,
+            )
+
+        alerts = AlertState(self._store)
+        new_issues, resolved = alerts.diff(errors)  # cada falha é avisada uma vez
+        current_issues = list(errors)
+        alerted = True
+        names = [getattr(n, "type", type(n).__name__) for n in self._notifiers]
+        for name, notifier in zip(names, self._notifiers, strict=True):
+            waiting = [i for i in ready if name not in i.delivered]
+            try:
+                notifier.notify(report_for(waiting))
+            except NotifierError as e:
+                alerted = alerted and not is_critical(notifier)
+                errors.append(Issue(f"notificação {type(notifier).__name__}", str(e)))
+                continue
+            with self._store.batch():
+                for item in waiting:
+                    item.delivered.append(name)
+                    pipeline.save(item)
+        if alerted:
+            alerts.replace(current_issues, now)
+
+        report = report_for(ready)
+        done = [i for i in ready if set(names) <= set(i.delivered)]
+        with self._store.batch():
+            for item in done:
+                self._store.set(SEEN_NAMESPACE, item.key, {"first_seen": item.queued_at or now.isoformat()})
+                if self._catalog:
+                    self._catalog.record(item.result)
+                pipeline.remove(item.key)
+        if self._catalog and done:  # habilidades e prioridades recalculadas com as vagas novas
+            self._catalog.rebuild()
+            if self._skills_board:
+                try:
+                    self._catalog.sync(self._skills_board, self._skills_min_postings)
+                except SkillsBoardError as e:
+                    errors.append(Issue("habilidades no quadro", str(e)))
+        return report
+
+    # --- busca -----------------------------------------------------------------------------
 
     def _fetch_all(self) -> list[list[Posting] | SourceError]:
         """Consulta as fontes em paralelo e devolve os resultados na ordem da configuração (a

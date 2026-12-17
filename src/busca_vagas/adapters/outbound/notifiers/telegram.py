@@ -102,6 +102,8 @@ class TelegramNotifier:
             shown = results[: self.max_results]
             label = "novas" if self.only_new else "selecionadas"
             blocks.append(f"🔎 <b>{len(results)} vagas {label}</b> ({report.total_fetched} buscadas)")
+            if report.pending:
+                blocks[-1] += f"\n⏳ {report.pending} ainda na fila para avaliar"
             blocks += [self._format(r) for r in shown]
             if len(results) > len(shown):
                 blocks.append(f"… e mais {len(results) - len(shown)} (veja o relatório local)")

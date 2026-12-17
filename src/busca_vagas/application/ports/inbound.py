@@ -39,6 +39,7 @@ class SearchReport:
     # Para notificadores: só as falhas ainda não avisadas e as que deixaram de acontecer.
     # None = sem controle de alertas (todas as falhas são novas).
     new_issues: list[Issue] | None = None
+    pending: int = 0  # vagas novas que ficaram no pipeline para a próxima execução
     resolved: list[str] = field(default_factory=list)  # subjects que voltaram a funcionar
 
     @property

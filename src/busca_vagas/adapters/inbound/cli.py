@@ -72,6 +72,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     skills.add_argument("--dry-run", action="store_true", help="com --notion: só mostra o que mudaria")
 
+    pipeline = sub.add_parser(
+        "pipeline",
+        help="mostra em que etapa está cada vaga nova (data/pipeline.json)",
+        description="Etapas: 'avaliar' (falta a IA) e 'notificar' (falta entregar). "
+        "As vagas concluídas saem daqui.",
+    )
+    _add_config(pipeline)
+
     cv = sub.add_parser(
         "cv",
         help="gera um currículo adaptado para uma vaga (Markdown, HTML e PDF)",
@@ -114,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         return _skills(args)
     if args.command == "cv":
         return _cv(args)
+    if args.command == "pipeline":
+        return _pipeline(args)
 
     # com saída redirecionada (cron), mantém stdout e stderr na ordem certa no log
     for stream in (sys.stdout, sys.stderr):
@@ -129,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args: argparse.Namespace) -> tuple[int, str]:
     # imports tardios: `--help` responde sem carregar pydantic/requests
+    from busca_vagas.adapters.outbound.storage.lock import file_lock
     from busca_vagas.bootstrap import build_search
     from busca_vagas.config.loader import ConfigError, load_config
 
@@ -140,7 +151,14 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         )
         if args.notify and not config.notifiers:
             print("aviso: --notify sem nenhum item em 'notifiers' na configuração", file=sys.stderr)
-        report = search.run(SearchRequest(new_only=args.new_only, match=args.match, notify=args.notify))
+        request = SearchRequest(new_only=args.new_only, match=args.match, notify=args.notify)
+        if args.notify:  # duas execuções juntas avisariam as mesmas vagas duas vezes
+            with file_lock(config.data_dir / "run.lock") as acquired:
+                if not acquired:
+                    return EXIT_OK, "outra execução em andamento, nada a fazer"
+                report = search.run(request)
+        else:
+            report = search.run(request)
     except ConfigError as e:
         print(f"erro: {e}", file=sys.stderr)
         _alert(args, config, Issue("configuração", str(e)))
@@ -153,8 +171,27 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
     code = EXIT_PARTIAL if report.errors else EXIT_OK
     return (
         code,
-        f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos",
+        f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos"
+        + (f", {report.pending} na fila" if report.pending else ""),
     )
+
+
+def _pipeline(args: argparse.Namespace) -> int:
+    from busca_vagas.bootstrap import build_pipeline
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    try:
+        items = build_pipeline(load_config(args.config)).items()
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    for item in sorted(items, key=lambda i: i.stage):
+        p = item.result.posting
+        print(f"{item.stage:<10} {item.queued_at[:16]}  [{item.result.score:>3}] {p.title} ({p.company})")
+        if item.error:
+            print(f"{'':<10} última falha: {item.error}")
+    print(f"{len(items)} vagas no pipeline")
+    return EXIT_OK
 
 
 def _skills(args: argparse.Namespace) -> int:

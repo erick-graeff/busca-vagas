@@ -566,6 +566,13 @@
       "title": "Workers",
       "type": "integer"
     },
+    "max_minutes": {
+      "default": 25,
+      "description": "No `run`, depois de N minutos não começa a avaliar outra vaga: as que faltam ficam em data/pipeline.json para a próxima execução. Use menos que o intervalo do cron.",
+      "exclusiveMinimum": 0,
+      "title": "Max Minutes",
+      "type": "number"
+    },
     "match": {
       "anyOf": [
         {

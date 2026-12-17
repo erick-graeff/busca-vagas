@@ -361,3 +361,18 @@ def test_json_store_batch_writes_once_at_the_end(tmp_path):
     assert len(JsonStore(tmp_path).items("sources")) == 200
     store.set("sources", "x", 1)  # fora do batch, grava na hora
     assert JsonStore(tmp_path).has("sources", "x")
+
+
+def test_opencode_reports_the_free_limit_and_when_it_resets():
+    import json
+
+    from busca_vagas.adapters.outbound.llm.opencode_cli import OpencodeCLI
+
+    def error(**data):
+        return OpencodeCLI._extract_error("lixo\n" + json.dumps({"type": "error", "error": data}))
+
+    limit = error(type="provider.free-limit", message="Free usage limit reached.", status=429)
+    assert "Free usage limit" in str(limit) and limit.retry_after == 1800
+    assert error(message="x", status=429, retryAfterMs=3933000).retry_after == 3933
+    assert error(message="modelo não existe", status=404).retry_after is None
+    assert OpencodeCLI._extract_error(json.dumps({"type": "text", "part": {"text": "oi"}})) is None

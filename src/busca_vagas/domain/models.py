@@ -1,9 +1,10 @@
 """Entidades do domínio. Sem I/O e sem dependências externas."""
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from busca_vagas.domain.skills import SkillRequirement
 
@@ -55,6 +56,20 @@ class Posting:
         return f"{self.title}\n{self.description}"
 
 
+def posting_to_dict(posting: Posting) -> dict[str, Any]:
+    """Para guardar em JSON (cache das fontes e pipeline)."""
+    data = asdict(posting)
+    if posting.published_at:
+        data["published_at"] = posting.published_at.isoformat()
+    return data
+
+
+def posting_from_dict(data: dict[str, Any]) -> Posting:
+    if data.get("published_at"):
+        data = {**data, "published_at": datetime.fromisoformat(data["published_at"])}
+    return Posting(**data)
+
+
 @dataclass(kw_only=True)
 class MatchResult:
     """Avaliação de aderência vaga x currículo feita por uma IA."""
@@ -67,6 +82,7 @@ class MatchResult:
     skills: list[SkillRequirement] = field(default_factory=list)  # habilidades que a vaga pede
     raw: str = ""  # resposta original (útil para depurar o prompt)
     error: str = ""
+    retry_after: float | None = None  # a IA recusou por cota: segundos até tentar de novo
 
     @property
     def ok(self) -> bool:

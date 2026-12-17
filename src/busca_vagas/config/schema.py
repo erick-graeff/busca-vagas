@@ -244,6 +244,12 @@ class AppConfig(_Strict):
         le=8,
         description="No `run`, consultas simultâneas a cada plataforma (as plataformas sempre andam juntas).",
     )
+    max_minutes: float = Field(
+        25,
+        gt=0,
+        description="No `run`, depois de N minutos não começa a avaliar outra vaga: as que faltam ficam em "
+        "data/pipeline.json para a próxima execução. Use menos que o intervalo do cron.",
+    )
     match: MatchConfig | None = None
     cv: CvConfig | None = None
     output: OutputConfig = OutputConfig()

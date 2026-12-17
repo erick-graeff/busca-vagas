@@ -73,8 +73,27 @@ TELEGRAM_CHAT_ID=123456789
 
 Caminhos relativos da config são resolvidos a partir da pasta do arquivo, então o cron funciona
 de qualquer diretório. Uma vaga só é marcada como vista em execuções com `--notify`, depois de
-avaliada com sucesso e notificada: rodar à mão sem `--notify` não "consome" vagas que o cron
-ainda vai mandar. Se a IA ou a notificação falhar, ela volta na próxima execução.
+avaliada e notificada: rodar à mão sem `--notify` não "consome" vagas que o cron ainda vai mandar.
+
+#### Pipeline das vagas novas
+
+Com `--notify`, cada vaga nova é gravada em `data/pipeline.json` com a etapa em que está, e cada
+passo lê as vagas da sua etapa e grava o resultado na hora:
+
+```
+avaliar ─▶ notificar ─▶ vistas (data/seen.json)
+```
+
+- **Muitas vagas de uma vez:** depois de `max_minutes` (padrão 25) a execução não começa outra
+  avaliação, entrega o que está pronto e deixa o resto para a próxima. As de maior pontuação vão
+  primeiro. Uma trava impede duas execuções ao mesmo tempo.
+- **Cota da IA esgotada:** para na primeira recusa, avisa uma vez com o horário em que a cota volta e
+  não chama a IA até lá. As vagas esperam na fila, mesmo que já tenham saído da fonte.
+- **IA fora do ar:** depois de 3 falhas seguidas, para por aquela execução e tenta na próxima.
+- **Vaga que só ela falha:** depois de 5 tentativas com a IA funcionando, segue sem nota.
+- **Notion ou Telegram fora do ar:** cada um recebe depois só as vagas que ainda não recebeu.
+
+`busca-vagas pipeline` mostra em que etapa está cada vaga.
 
 O cron não lê o `.bashrc`: defina no crontab o `PATH` (para achar o `opencode`) e as variáveis
 do Telegram.
@@ -304,6 +323,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
 | `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
+| `max_minutes`          | No `run`, depois de N minutos deixa o resto para a próxima execução (padrão 25). |
 | `notifiers`            | Acionados com `--notify`.                                                  |
 | `skills`               | Mapa de habilidades: `high`, `medium` (limiares da prioridade) e `aliases`. |
 
@@ -358,10 +378,11 @@ As dependências apontam sempre para dentro: `adapters → application → domai
  [3] perfil         país · remoto · senioridade
  [4] regras         título · stacks · palavra obrigatória · pontuação
  [5] novas?         --new-only: descarta as já vistas
- [6] match IA       --match: prompt + currículo → LLMClient → JSON (com cache)
- [7] notify         --notify: notificadores de `notifiers` (vagas novas + falhas ainda não avisadas)
- [8] marcar vistas  só com --notify, e só as avaliadas com sucesso e entregues;
-                    grava as vagas em data/db e recalcula o mapa de habilidades
+ [6] match IA       --match: prompt + currículo → LLMClient → JSON (com cache); com --notify, cada
+                    vaga tem a etapa gravada em data/pipeline.json
+ [7] notify         --notify: cada notificador recebe as vagas que ainda não recebeu + falhas novas
+ [8] marcar vistas  só com --notify, e só as entregues a todos; grava as vagas em data/db e
+                    recalcula o mapa de habilidades
  [9] report         console + arquivo JSON (sempre), já com os avisos
 ```
 
@@ -372,7 +393,7 @@ src/busca_vagas/
 ├── domain/                  # entidades e regras puras (sem I/O)
 ├── application/
 │   ├── ports/               # interfaces: inbound, sources, llm, storage, notifier
-│   └── use_cases/           # search_jobs (pipeline), match_jobs, skills, tailor_resume (cv)
+│   └── use_cases/           # search_jobs, pipeline, match_jobs, skills, tailor_resume (cv)
 ├── adapters/
 │   ├── inbound/cli.py
 │   └── outbound/            # sources/, llm/, storage/, notifiers/, resume/ (HTML e PDF)

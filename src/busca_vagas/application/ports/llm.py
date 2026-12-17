@@ -2,7 +2,14 @@ from typing import Protocol
 
 
 class LLMError(Exception):
-    """Falha ao obter resposta da IA (processo, rede, timeout...)."""
+    """Falha ao obter resposta da IA (processo, rede, timeout...).
+
+    `retry_after`: segundos até valer a pena tentar de novo, quando a IA recusa por cota ou limite
+    de uso. None = falha comum."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class LLMClient(Protocol):
