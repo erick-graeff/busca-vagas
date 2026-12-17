@@ -201,7 +201,9 @@ class NotifierConfig(_Open):
     `only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).
 
     notion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou
-    `jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);
+    `jobs_data_source_id`; `skills_database_id` (tabela de habilidades, para `skills --notion`);
+    `sync_skills` (padrão false: sincroniza as habilidades também no `run`, quando há vaga nova);
+    `skills_min_postings` (padrão 2: só cria habilidades pedidas em ao menos N vagas);
     `only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).
     Também é o destino do `cv --notion`.
     """

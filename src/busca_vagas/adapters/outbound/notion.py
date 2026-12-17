@@ -4,10 +4,9 @@ anexo da linha da vaga.
 Configuração (um item em "notifiers"):
   {"type": "notion", "token": "ntn_...", "jobs_database_id": "...", "skills_database_id": "..."}
 `jobs_database_id` é a base das vagas (id ou link; ou `jobs_data_source_id`, o id da fonte de
-dados). `skills_database_id` é a tabela de habilidades, reservada para a sincronização do mapa de
-habilidades (ainda não usada). O token também pode vir de $NOTION_TOKEN. A base precisa estar
-conectada à integração ("⋯ → Conexões" na página que a contém), senão a API responde que ela
-não existe.
+dados). `skills_database_id` é a tabela de habilidades (veja NotionSkillsBoard). O token também
+pode vir de $NOTION_TOKEN. A base precisa estar conectada à integração ("⋯ → Conexões" na página
+que a contém), senão a API responde que ela não existe.
 
 Colunas usadas (as que não existirem na base são ignoradas):
   Empresa (título), Vaga, Link, Fonte, Modalidade, Local, Nota IA, Motivo da nota,
@@ -21,7 +20,7 @@ import mimetypes
 import os
 import re
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +29,10 @@ import requests
 from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.notifier import NotifierError
 from busca_vagas.application.ports.resume import PublishError
+from busca_vagas.application.ports.skills import SkillsBoardError, SkillsSync
 from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.models import Posting, ScoredPosting
+from busca_vagas.domain.skills import skill_slug
 
 API = "https://api.notion.com/v1"
 NOTION_VERSION = "2025-09-03"
@@ -184,18 +185,34 @@ class NotionClient:
 
     def existing_values(self, column: str) -> set[str]:
         """Todos os valores de uma coluna de texto (para saber o que já está na base)."""
-        values: set[str] = set()
+        texts = (plain_text((p.get("properties") or {}).get(column) or {}) for p in self.pages())
+        return {t for t in texts if t}
+
+    def pages(self) -> list[dict]:
+        """Todas as linhas da base."""
+        found: list[dict] = []
         body: dict[str, Any] = {"page_size": 100}
         while True:
             data = self._request("POST", f"/data_sources/{self.data_source_id}/query", json=body)
-            for page in data.get("results", []):
-                prop = (page.get("properties") or {}).get(column) or {}
-                text = plain_text(prop)
-                if text:
-                    values.add(text)
+            found += data.get("results", [])
             if not data.get("has_more"):
-                return values
+                return found
             body["start_cursor"] = data.get("next_cursor")
+
+    def relation_ids(self, page: dict, column: str) -> set[str]:
+        """Páginas ligadas por uma coluna de relação (a consulta da base só traz as 25 primeiras)."""
+        prop = page["properties"].get(column) or {}
+        if not prop.get("has_more"):
+            return {r["id"] for r in prop.get("relation") or []}
+        ids: set[str] = set()
+        cursor = ""
+        while True:
+            path = f"/pages/{page['id']}/properties/{prop['id']}?page_size=100"
+            data = self._request("GET", path + (f"&start_cursor={cursor}" if cursor else ""))
+            ids |= {r["relation"]["id"] for r in data.get("results", [])}
+            if not data.get("has_more"):
+                return ids
+            cursor = data["next_cursor"]
 
     def create_page(self, properties: dict) -> dict:
         body = {
@@ -364,3 +381,124 @@ class NotionResumePublisher:
         except (NotionError, OSError) as e:
             raise PublishError(str(e)) from None
         return page.get("url") or pages[0].get("url", "")
+
+
+# ------------------------------------------------------------------ habilidades
+
+SKILL_NAME = "Requirement"
+SKILL_LEVEL = "My Proficiency"
+SKILL_PRIORITY = "Priority"
+SKILL_COUNT = "Count"
+SKILL_JOBS = "Vagas"
+KNOWN_LEVELS = {
+    "Expert": True,
+    "Proficient": True,
+    "Familiar": False,
+    "Learning": False,
+    "Not Started": False,
+}
+PRIORITY_NAMES = {"alta": "High", "média": "Medium", "baixa": "Low"}
+MAX_RELATIONS = 100  # limite da API por gravação
+
+
+class NotionSkillsBoard:
+    """Tabela de habilidades no Notion.
+
+    Vai para lá: a habilidade (linha nova), Priority, Count (vagas que a pedem) e a relação
+    Vagas com a base de candidaturas. Volta: My Proficiency. Category, Notes e My Proficiency
+    são suas e nunca são gravadas; nenhuma linha é apagada e nenhuma vaga ligada à mão é solta.
+    """
+
+    def __init__(self, skills: NotionClient, jobs: NotionClient):
+        self.skills = skills
+        self.jobs = jobs
+        self._pages: list[dict] | None = None
+
+    @classmethod
+    def from_options(cls, options: Mapping[str, Any]) -> "NotionSkillsBoard":
+        jobs = NotionClient.from_options(options)
+        if not options.get("skills_database_id"):
+            raise ValueError("o notificador 'notion' não tem 'skills_database_id'")
+        skills = NotionClient.from_options(
+            {**options, "jobs_database_id": options["skills_database_id"], "jobs_data_source_id": ""}
+        )
+        return cls(skills, jobs)
+
+    def _rows(self) -> list[dict]:
+        if self._pages is None:
+            if self.skills.schema().get(SKILL_NAME) != "title":
+                raise NotionError(f"a tabela de habilidades precisa da coluna de título '{SKILL_NAME}'")
+            self._pages = self.skills.pages()
+        return self._pages
+
+    def marks(self) -> dict[str, bool]:
+        try:
+            found = {}
+            for page in self._rows():
+                level = _select(page["properties"].get(SKILL_LEVEL))
+                if level in KNOWN_LEVELS:
+                    found[plain_text(page["properties"][SKILL_NAME])] = KNOWN_LEVELS[level]
+            return found
+        except NotionError as e:
+            raise SkillsBoardError(str(e)) from None
+
+    def push(self, rows: Sequence[dict[str, Any]], *, dry_run: bool = False) -> SkillsSync:
+        result = SkillsSync()
+        try:
+            schema = self.skills.schema()
+            existing = {skill_slug(plain_text(p["properties"][SKILL_NAME])): p for p in self._rows()}
+            job_pages = {
+                plain_text(p["properties"].get(COL_ID) or {}): p["id"]
+                for p in (self.jobs.pages() if schema.get(SKILL_JOBS) == "relation" else [])
+            }
+            for row in rows:
+                page = existing.get(row["slug"])
+                if page is None and not row["listed"]:
+                    continue
+                values = {
+                    SKILL_PRIORITY: PRIORITY_NAMES.get(row["priority"], ""),
+                    SKILL_COUNT: len(row["postings"]),
+                }
+                linked = {job_pages[k] for k in row["postings"] if k in job_pages}
+                if page is None:
+                    properties = to_properties({SKILL_NAME: row["name"], **values}, schema)
+                    if linked:
+                        properties[SKILL_JOBS] = _relation(sorted(linked)[:MAX_RELATIONS])
+                    if not dry_run:
+                        self.skills.create_page(properties)
+                    result.created.append(row["name"])
+                    continue
+                properties = self._changes(page, to_properties(values, schema), linked)
+                if properties:
+                    if not dry_run:
+                        self.skills.update_page(page["id"], properties)
+                    result.updated.append(row["name"])
+        except NotionError as e:
+            raise SkillsBoardError(str(e)) from None
+        return result
+
+    def _changes(self, page: dict, wanted: dict[str, dict], linked: set[str]) -> dict[str, dict]:
+        """Só o que mudou na linha. A relação cresce: o que já está ligado continua."""
+        current = page["properties"]
+        changes = {}
+        for column, value in wanted.items():
+            [(kind, new)] = value.items()
+            old = (current.get(column) or {}).get(kind)
+            if kind == "select":
+                old = {"name": (old or {}).get("name")}
+            if old != new:
+                changes[column] = value
+        if linked:
+            already = self.skills.relation_ids(page, SKILL_JOBS)
+            union = already | linked
+            if union != already and len(union) <= MAX_RELATIONS:
+                changes[SKILL_JOBS] = _relation(sorted(union))
+        return changes
+
+
+def _select(prop: Mapping[str, Any] | None) -> str:
+    return (((prop or {}).get("select")) or {}).get("name") or ""
+
+
+def _relation(ids: Iterable[str]) -> dict:
+    return {"relation": [{"id": i} for i in ids]}

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
 from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
+from busca_vagas.application.ports.skills import SkillsBoard, SkillsBoardError
 from busca_vagas.application.ports.sources import JobSource, SourceError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
@@ -38,6 +39,8 @@ class SearchJobsService:
         notifiers: Sequence[Notifier] = (),  # só com request.notify (Telegram...)
         matcher: MatchJobs | None = None,
         catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
+        skills_board: SkillsBoard | None = None,  # quadro externo de habilidades (Notion)
+        skills_min_postings: int = 2,
         clock: Callable[[], datetime] = datetime.now,
     ):
         self._sources = sources
@@ -47,6 +50,8 @@ class SearchJobsService:
         self._notifiers = notifiers
         self._matcher = matcher
         self._catalog = catalog
+        self._skills_board = skills_board
+        self._skills_min_postings = skills_min_postings
         self._clock = clock
 
     def run(self, request: SearchRequest) -> SearchReport:
@@ -125,6 +130,11 @@ class SearchJobsService:
                     self._catalog.record(r)
             if self._catalog and marked:  # habilidades e prioridades recalculadas com as vagas novas
                 self._catalog.rebuild()
+                if self._skills_board:
+                    try:
+                        self._catalog.sync(self._skills_board, self._skills_min_postings)
+                    except SkillsBoardError as e:
+                        errors.append(Issue("habilidades no quadro", str(e)))
 
         # [9] report (console, arquivo), já com eventuais erros de notificação
         for reporter in self._reporters:

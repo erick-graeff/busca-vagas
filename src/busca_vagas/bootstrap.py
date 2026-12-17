@@ -10,7 +10,7 @@ from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
 from busca_vagas.adapters.outbound.notifiers.json_file import JsonFileNotifier
-from busca_vagas.adapters.outbound.notion import NotionClient, NotionResumePublisher
+from busca_vagas.adapters.outbound.notion import NotionClient, NotionResumePublisher, NotionSkillsBoard
 from busca_vagas.adapters.outbound.resume.html_pdf import HtmlPdfRenderer
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
@@ -92,6 +92,8 @@ def build_search(
         except ValueError as e:
             raise ConfigError(str(e)) from e
 
+    notion = _notion_options(config) if notify else None
+    sync_skills = bool(notion and notion.get("sync_skills"))
     return SearchJobsService(
         sources=sources,
         rules=to_rules(config.filter, config.levels),
@@ -100,6 +102,8 @@ def build_search(
         notifiers=notifiers,
         matcher=_build_matcher(config.match, store, model) if match else None,
         catalog=build_catalog(config),
+        skills_board=build_skills_board(config) if sync_skills else None,
+        skills_min_postings=skills_min_postings(config),
     )
 
 
@@ -175,12 +179,30 @@ def build_tailor(
     )
 
 
-def _notion_publisher(config: AppConfig) -> NotionResumePublisher:
-    spec = next((n for n in config.notifiers if n.type == "notion"), None)
-    if spec is None:
+def _notion_options(config: AppConfig) -> dict | None:
+    return next((n.options for n in config.notifiers if n.type == "notion"), None)
+
+
+def skills_min_postings(config: AppConfig) -> int:
+    return int((_notion_options(config) or {}).get("skills_min_postings", 2))
+
+
+def build_skills_board(config: AppConfig) -> NotionSkillsBoard:
+    options = _notion_options(config)
+    if options is None:
         raise ConfigError("--notion exige um notificador 'notion' em 'notifiers' na configuração")
     try:
-        return NotionResumePublisher(NotionClient.from_options(spec.options))
+        return NotionSkillsBoard.from_options(options)
+    except ValueError as e:
+        raise ConfigError(str(e)) from e
+
+
+def _notion_publisher(config: AppConfig) -> NotionResumePublisher:
+    options = _notion_options(config)
+    if options is None:
+        raise ConfigError("--notion exige um notificador 'notion' em 'notifiers' na configuração")
+    try:
+        return NotionResumePublisher(NotionClient.from_options(options))
     except ValueError as e:
         raise ConfigError(str(e)) from e
 

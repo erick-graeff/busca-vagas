@@ -13,6 +13,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from busca_vagas.application.ports.skills import SkillsBoard, SkillsSync
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.match_jobs import MatchJobs, parse_skills
 from busca_vagas.domain.filtering import score
@@ -140,6 +141,24 @@ class SkillsCatalog:
         row["updated_at"] = self._clock().isoformat()
         self._db.set(SKILLS_TABLE, slug, row)
         return row
+
+    def sync(self, board: SkillsBoard, min_postings: int = 2, *, dry_run: bool = False) -> SkillsSync:
+        """Traz do quadro o que você marcou (vale mais que a IA e que a marca local) e manda a
+        demanda das habilidades pedidas em ao menos `min_postings` vagas."""
+        changed = {}
+        for name, known in board.marks().items():
+            row = self._db.get(SKILLS_TABLE, skill_slug(name))
+            if row is None:  # habilidade que só existe no quadro
+                continue
+            if row.get("known") is known and row.get("known_source") == KnownSource.USER:
+                continue
+            changed[row["name"]] = known
+            if not dry_run:
+                self.set_known(name, known)
+        rows = [{**r, "listed": len(r["postings"]) >= min_postings} for r in self.skills()]
+        result = board.push(rows, dry_run=dry_run)
+        result.marks = changed
+        return result
 
     def skills(self) -> list[dict[str, Any]]:
         rows = self._db.items(SKILLS_TABLE).values()

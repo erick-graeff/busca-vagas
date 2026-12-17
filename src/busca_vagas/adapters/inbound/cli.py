@@ -65,6 +65,13 @@ def _parser() -> argparse.ArgumentParser:
     skills.add_argument("--limit", type=int, default=40, help="quantas listar (padrão 40; 0 = todas)")
     skills.add_argument("--json", action="store_true", help="imprime a tabela em JSON")
 
+    skills.add_argument(
+        "--notion",
+        action="store_true",
+        help="sincroniza com a tabela de habilidades do Notion: traz o My Proficiency e manda a demanda",
+    )
+    skills.add_argument("--dry-run", action="store_true", help="com --notion: só mostra o que mudaria")
+
     cv = sub.add_parser(
         "cv",
         help="gera um currículo adaptado para uma vaga (Markdown, HTML e PDF)",
@@ -184,6 +191,12 @@ def _skills(args: argparse.Namespace) -> int:
             print(f"erro: habilidade '{name}' não encontrada (veja `busca-vagas skills`)", file=sys.stderr)
             return EXIT_CONFIG_ERROR
 
+    if args.dry_run and not args.notion:
+        print("erro: --dry-run só vale com --notion", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    if args.notion:
+        return _sync_skills(catalog, config, args.dry_run)
+
     rows = catalog.skills()
     if args.json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
@@ -203,6 +216,28 @@ def _skills(args: argparse.Namespace) -> int:
     total = len(catalog.postings())
     more = f" (mostrando {len(shown)}; --limit 0 lista todas)" if len(shown) < len(rows) else ""
     print(f"\n{len(rows)} habilidades em {total} vagas{more} · ← = prioridade alta/média que você não domina")
+    return EXIT_OK
+
+
+def _sync_skills(catalog, config, dry_run: bool) -> int:
+    from busca_vagas.application.ports.skills import SkillsBoardError
+    from busca_vagas.bootstrap import build_skills_board, skills_min_postings
+    from busca_vagas.config.loader import ConfigError
+
+    try:
+        result = catalog.sync(build_skills_board(config), skills_min_postings(config), dry_run=dry_run)
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    except SkillsBoardError as e:
+        print(f"erro ao sincronizar com o Notion: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    if dry_run:
+        print("simulação: nada foi gravado")
+    for name, known in result.marks.items():
+        print(f"do Notion: {name} = {'domina' if known else 'não domina'}")
+    print(f"criadas no Notion ({len(result.created)}): {', '.join(result.created) or '-'}")
+    print(f"atualizadas no Notion ({len(result.updated)}): {', '.join(result.updated) or '-'}")
     return EXIT_OK
 
 

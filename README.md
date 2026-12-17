@@ -152,8 +152,7 @@ o status e o resto ficam com você.
      "skills_database_id": "<id ou link da tabela de habilidades>"
    }
    ```
-   `skills_database_id` é a tabela do [mapa de habilidades](#mapa-de-habilidades) no Notion,
-   reservada para a sincronização que ainda vai ser feita (por enquanto é ignorada).
+   `skills_database_id` é opcional: a tabela do [mapa de habilidades](#habilidades-no-notion).
 
 | Coluna               | Tipo     | Valor                                                     |
 | -------------------- | -------- | --------------------------------------------------------- |
@@ -203,6 +202,26 @@ uv run busca-vagas skills --reprocess          # reavalia com IA as vagas já vi
 Na listagem, `←` marca o que estudar primeiro: prioridade alta ou média que você não domina.
 Se a IA usar nomes diferentes para a mesma coisa, junte-os em `skills.aliases`, ex.:
 `{"Amazon Web Services": "AWS"}` (maiúsculas e acentos já são ignorados).
+
+#### Habilidades no Notion
+
+```bash
+uv run busca-vagas skills --notion --dry-run   # mostra o que mudaria, sem gravar
+uv run busca-vagas skills --notion             # sincroniza
+```
+
+| Coluna                          | Sentido            | Valor                                              |
+| ------------------------------- | ------------------ | -------------------------------------------------- |
+| `Requirement` (título)          | vai para o Notion  | nome da habilidade                                 |
+| `Priority` (seleção)            | vai para o Notion  | High, Medium ou Low                                |
+| `Count` (número)                | vai para o Notion  | quantas vagas a pedem                              |
+| `Vagas` (relação)               | vai para o Notion  | linhas da base de vagas (só acrescenta)            |
+| `My Proficiency` (seleção)      | volta do Notion    | Expert/Proficient = domina; as outras = não domina |
+
+`My Proficiency` preenchido no Notion vale mais que a avaliação da IA e que `--know`. As outras
+colunas (`Category`, `Notes`...) são suas e nunca são gravadas, e nenhuma linha é apagada. Só
+são criadas as habilidades pedidas em ao menos `skills_min_postings` vagas (padrão 2). Com
+`"sync_skills": true` no item `notion`, o `run --notify` também sincroniza quando há vaga nova.
 
 ### Currículo adaptado por vaga
 

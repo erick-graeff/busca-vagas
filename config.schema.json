@@ -315,7 +315,7 @@
     },
     "NotifierConfig": {
       "additionalProperties": true,
-      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).\n\nnotion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou\n`jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);\n`only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).\nTambém é o destino do `cv --notion`.",
+      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).\n\nnotion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou\n`jobs_data_source_id`; `skills_database_id` (tabela de habilidades, para `skills --notion`);\n`sync_skills` (padrão false: sincroniza as habilidades também no `run`, quando há vaga nova);\n`skills_min_postings` (padrão 2: só cria habilidades pedidas em ao menos N vagas);\n`only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).\nTambém é o destino do `cv --notion`.",
       "properties": {
         "type": {
           "description": "Tipo do notificador. Disponíveis: 'telegram', 'notion'.",
