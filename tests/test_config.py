@@ -90,3 +90,20 @@ def test_failure_alert_skips_notion(tmp_path, monkeypatch):
     build_search(config, notify=True)  # o notion monta sem acessar a rede
     alert = build_failure_alert(config, cfg)
     assert [type(n).__name__ for n in alert._notifiers] == ["TelegramNotifier"]
+
+
+def test_discovered_companies_become_sources(tmp_path):
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+
+    store = JsonStore(tmp_path / "data")
+    for platform, company in (("lever", "x"), ("ashby", "nova")):  # lever:x já está em sources
+        store.set("companies", f"{platform}:{company}", {"platform": platform, "company": company})
+    options = {"sources": [{"type": "lever", "company": "x", "profile": "a"}]}
+    service = build_search(load_config(write(tmp_path, **options, discover={"profile": "a"})))
+    assert [(s.source.name, s.discovered) for s in service._sources] == [
+        ("lever:x", False),
+        ("ashby:nova", True),
+    ]
+    assert len(build_search(load_config(write(tmp_path, **options)))._sources) == 1  # sem a seção
+    with pytest.raises(ConfigError, match="discover usa o perfil"):
+        load_config(write(tmp_path, **options, discover={"profile": "zzz"}))

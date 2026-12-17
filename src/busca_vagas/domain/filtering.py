@@ -31,16 +31,20 @@ def passes_profile(
     return bool(levels & profile.levels)
 
 
+def title_passes(title: str, rules: FilterRules) -> bool:
+    """Regras que só olham o título: inclusão, exclusão e stacks indesejadas."""
+    if rules.title_include and not rules.title_include.search(title):
+        return False
+    if rules.title_exclude and rules.title_exclude.search(title):
+        return False
+    required_in_title = any(kw.pattern.search(title) for kw in rules.required)
+    return not (rules.stack_exclude and rules.stack_exclude.search(title) and not required_in_title)
+
+
 def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
     """Pontua a vaga, ou None se ela não passar nas regras de título/stack/palavra obrigatória."""
     title = posting.title
-    if rules.title_include and not rules.title_include.search(title):
-        return None
-    if rules.title_exclude and rules.title_exclude.search(title):
-        return None
-
-    required_in_title = any(kw.pattern.search(title) for kw in rules.required)
-    if rules.stack_exclude and rules.stack_exclude.search(title) and not required_in_title:
+    if not title_passes(title, rules):
         return None
 
     text = posting.searchable_text

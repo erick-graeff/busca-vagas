@@ -340,6 +340,24 @@ def test_resume_renderer_writes_files(tmp_path):
     assert '<p class="headline">Dev</p>' in page and "{{" not in page
 
 
+def test_cache_max_age_and_filtered_source():
+    from datetime import timedelta
+
+    from busca_vagas.adapters.outbound.sources.cached import CachedSource
+    from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
+    from tests.application.fakes import FakeSource, InMemoryStore
+    from tests.conftest import make_posting
+
+    store = InMemoryStore()
+    inner = FakeSource([make_posting(id="1"), make_posting(id="2")])
+    source = FilteredSource(inner, lambda p: p.id == "1")
+    assert [p.id for p in CachedSource(source, store).fetch()] == ["1"]
+    inner._postings = []
+    hour = timedelta(hours=1)
+    assert len(CachedSource(source, store, refresh=True, max_age=hour).fetch()) == 1  # cache recente
+    assert CachedSource(source, store, refresh=True, max_age=timedelta(0)).fetch() == []
+
+
 def test_secondary_locations_are_kept():
     from busca_vagas.adapters.outbound.sources.ashby import AshbySource
 

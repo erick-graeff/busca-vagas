@@ -3,9 +3,12 @@
 Lê a configuração, instancia os adapters e injeta tudo nos casos de uso.
 """
 
+from collections.abc import Callable
+from datetime import timedelta
 from importlib import resources
 from pathlib import Path
 
+from busca_vagas.adapters.outbound.discovery import AggregatorDirectory, BoardProber
 from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
@@ -14,9 +17,11 @@ from busca_vagas.adapters.outbound.notion import NotionClient, NotionResumePubli
 from busca_vagas.adapters.outbound.resume.html_pdf import HtmlPdfRenderer
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
+from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
+from busca_vagas.application.use_cases.discover import COMPANIES_TABLE, DiscoverCompanies, is_relevant
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline
 from busca_vagas.application.use_cases.search_jobs import SEEN_NAMESPACE, SearchJobsService, SourceSpec
@@ -79,6 +84,8 @@ def build_search(
             SourceSpec(CachedSource(source, store, refresh=refresh), to_profile(config.profiles[src.profile]))
         )
 
+    sources += _discovered_sources(config, store, refresh, {s.source.name for s in sources})
+
     reporters: list[Notifier] = []
     if config.output.console:
         reporters.append(ConsoleNotifier())
@@ -112,6 +119,44 @@ def build_search(
 
 def build_pipeline(config: AppConfig) -> Pipeline:
     return Pipeline(JsonStore(config.data_dir))
+
+
+def _discovered_sources(
+    config: AppConfig, store: JsonStore, refresh: bool, configured: set[str]
+) -> list[SourceSpec]:
+    """As empresas que o `discover` encontrou, menos as que já estão em `sources`."""
+    cfg = config.discover
+    if cfg is None:
+        return []
+    rules, profile = to_rules(config.filter, config.levels), to_profile(config.profiles[cfg.profile])
+    specs = []
+    for row in store.items(COMPANIES_TABLE).values():
+        if row["platform"] not in cfg.platforms:
+            continue
+        source = SOURCE_TYPES[row["platform"]]({"company": row["company"], "timeout": cfg.timeout})
+        if source.name in configured:
+            continue
+        relevant = FilteredSource(source, lambda p: is_relevant(p, rules, profile))
+        cached = CachedSource(relevant, store, refresh, max_age=timedelta(hours=cfg.refresh_hours))
+        specs.append(SourceSpec(cached, profile, discovered=True))
+    return specs
+
+
+def build_discover(config: AppConfig, log: Callable[[str], None] = print) -> DiscoverCompanies:
+    cfg = config.discover
+    if cfg is None:
+        raise ConfigError("`discover` exige a seção 'discover' na configuração (veja config.example.json)")
+    return DiscoverCompanies(
+        directory=AggregatorDirectory(),
+        prober=BoardProber(cfg.delay, cfg.timeout),
+        store=JsonStore(config.data_dir),
+        rules=to_rules(config.filter, config.levels),
+        profile=to_profile(config.profiles[cfg.profile]),
+        platforms=cfg.platforms,
+        min_interval=timedelta(days=cfg.min_interval_days),
+        workers=cfg.workers,
+        log=log,
+    )
 
 
 DB_DIR = "db"  # "banco" em JSON: data/db/<tabela>.json

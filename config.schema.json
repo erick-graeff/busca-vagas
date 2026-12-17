@@ -73,6 +73,77 @@
       "title": "CvConfig",
       "type": "object"
     },
+    "DiscoverConfig": {
+      "additionalProperties": false,
+      "description": "Descoberta de empresas (`busca-vagas discover`). As empresas encontradas viram fontes do\n`run`, com o perfil indicado aqui, sem precisar aparecer em `sources`.",
+      "properties": {
+        "profile": {
+          "description": "Perfil usado para escolher as empresas e filtrar as vagas delas.",
+          "title": "Profile",
+          "type": "string"
+        },
+        "platforms": {
+          "default": [
+            "greenhouse",
+            "lever",
+            "ashby"
+          ],
+          "description": "Plataformas varridas.",
+          "items": {
+            "enum": [
+              "greenhouse",
+              "lever",
+              "ashby"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Platforms",
+          "type": "array"
+        },
+        "delay": {
+          "default": 0.15,
+          "description": "Intervalo mínimo (s) entre o início de duas consultas à mesma plataforma.",
+          "minimum": 0.1,
+          "title": "Delay",
+          "type": "number"
+        },
+        "workers": {
+          "default": 4,
+          "description": "Consultas simultâneas a cada plataforma.",
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Workers",
+          "type": "integer"
+        },
+        "timeout": {
+          "default": 20,
+          "description": "Tempo máximo (s) de cada consulta.",
+          "exclusiveMinimum": 0,
+          "title": "Timeout",
+          "type": "number"
+        },
+        "min_interval_days": {
+          "default": 1,
+          "description": "Não varre de novo se a última varredura completa tem menos de N dias.",
+          "minimum": 0,
+          "title": "Min Interval Days",
+          "type": "number"
+        },
+        "refresh_hours": {
+          "default": 6,
+          "description": "No `run --refresh`, consulta cada empresa encontrada no máximo a cada N horas.",
+          "minimum": 0,
+          "title": "Refresh Hours",
+          "type": "number"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "title": "DiscoverConfig",
+      "type": "object"
+    },
     "FilterConfig": {
       "additionalProperties": false,
       "description": "Filtro determinístico (sem IA): decide quais vagas passam e a pontuação de cada uma.",
@@ -618,6 +689,17 @@
         "medium": 20,
         "aliases": {}
       }
+    },
+    "discover": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DiscoverConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

@@ -7,6 +7,7 @@ e documentar a config.
 """
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -225,6 +226,27 @@ class SkillsConfig(_Strict):
     )
 
 
+class DiscoverConfig(_Strict):
+    """Descoberta de empresas (`busca-vagas discover`). As empresas encontradas viram fontes do
+    `run`, com o perfil indicado aqui, sem precisar aparecer em `sources`."""
+
+    profile: str = Field(description="Perfil usado para escolher as empresas e filtrar as vagas delas.")
+    platforms: list[Literal["greenhouse", "lever", "ashby"]] = Field(
+        ["greenhouse", "lever", "ashby"], min_length=1, description="Plataformas varridas."
+    )
+    delay: float = Field(
+        0.15, ge=0.1, description="Intervalo mínimo (s) entre o início de duas consultas à mesma plataforma."
+    )
+    workers: int = Field(4, ge=1, le=8, description="Consultas simultâneas a cada plataforma.")
+    timeout: float = Field(20, gt=0, description="Tempo máximo (s) de cada consulta.")
+    min_interval_days: float = Field(
+        1, ge=0, description="Não varre de novo se a última varredura completa tem menos de N dias."
+    )
+    refresh_hours: float = Field(
+        6, ge=0, description="No `run --refresh`, consulta cada empresa encontrada no máximo a cada N horas."
+    )
+
+
 class AppConfig(_Strict):
     """Configuração do busca-vagas. Caminhos relativos são resolvidos a partir da pasta do arquivo."""
 
@@ -255,6 +277,7 @@ class AppConfig(_Strict):
     output: OutputConfig = OutputConfig()
     notifiers: list[NotifierConfig] = Field([], description="Notificadores acionados com --notify.")
     skills: SkillsConfig = SkillsConfig()
+    discover: DiscoverConfig | None = None
 
     @model_validator(mode="after")
     def _profiles_exist(self) -> "AppConfig":
@@ -263,6 +286,8 @@ class AppConfig(_Strict):
                 raise ValueError(
                     f"fonte '{source.type}' usa o perfil '{source.profile}', que não existe em profiles"
                 )
+        if self.discover and self.discover.profile not in self.profiles:
+            raise ValueError(f"discover usa o perfil '{self.discover.profile}', que não existe em profiles")
         return self
 
 

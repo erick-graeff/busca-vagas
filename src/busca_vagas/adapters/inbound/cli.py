@@ -72,6 +72,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     skills.add_argument("--dry-run", action="store_true", help="com --notion: só mostra o que mudaria")
 
+    discover = sub.add_parser(
+        "discover",
+        help="procura empresas com vagas do seu interesse no Greenhouse, Lever e Ashby",
+        description="Percorre as listas públicas de empresas e guarda as que têm vaga do seu "
+        "interesse; o `run` passa a consultá-las. Leva horas, mas continua de onde parou. Sai na "
+        "hora se a última varredura completa for recente ou se outra estiver em andamento.",
+    )
+    _add_config(discover)
+    discover.add_argument("--force", action="store_true", help="varre mesmo se a última for recente")
+    discover.add_argument("--limit", type=int, metavar="N", help="só N empresas por plataforma (teste)")
+    discover.add_argument("--list", action="store_true", help="só lista as empresas já encontradas")
+
     pipeline = sub.add_parser(
         "pipeline",
         help="mostra em que etapa está cada vaga nova (data/pipeline.json)",
@@ -122,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
         return _skills(args)
     if args.command == "cv":
         return _cv(args)
+    if args.command == "discover":
+        return _discover(args)
     if args.command == "pipeline":
         return _pipeline(args)
 
@@ -174,6 +188,50 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos"
         + (f", {report.pending} na fila" if report.pending else ""),
     )
+
+
+def _discover(args: argparse.Namespace) -> int:
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+    from busca_vagas.adapters.outbound.storage.lock import file_lock
+    from busca_vagas.application.use_cases.discover import COMPANIES_TABLE
+    from busca_vagas.bootstrap import build_discover
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    def log(message: str) -> None:
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S} · {message}", flush=True)
+
+    try:
+        config = load_config(args.config)
+        if args.list:
+            rows = JsonStore(config.data_dir).items(COMPANIES_TABLE)
+            for key, row in sorted(rows.items()):
+                print(f"{key:<40} {row['jobs']:>3} vaga(s), ex.: {row['example']}")
+            print(f"{len(rows)} empresas")
+            return EXIT_OK
+        with file_lock(config.data_dir / "discover.lock") as acquired:
+            if not acquired:
+                log("discover: já tem uma varredura em andamento")
+                return EXIT_OK
+            # montado já com a trava: o estado é lido depois que a outra varredura terminou
+            report = build_discover(config, log).run(force=args.force, limit=args.limit)
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    except KeyboardInterrupt:
+        log("discover: interrompido; a próxima execução continua de onde parou")
+        return EXIT_PARTIAL
+
+    if report.skipped:
+        log(f"discover: última varredura completa em {report.finished_at[:16]}, nada a fazer")
+        return EXIT_OK
+    for error in report.errors:
+        log(f"AVISO: {error}")
+    status = "varredura completa" if report.complete else "incompleta, a próxima execução continua"
+    log(
+        f"discover: {status} · {report.checked} empresas consultadas, {len(report.new)} novas, "
+        f"{report.total_companies} em acompanhamento"
+    )
+    return EXIT_PARTIAL if report.errors else EXIT_OK
 
 
 def _pipeline(args: argparse.Namespace) -> int:

@@ -242,6 +242,38 @@ colunas (`Category`, `Notes`...) são suas e nunca são gravadas, e nenhuma linh
 são criadas as habilidades pedidas em ao menos `skills_min_postings` vagas (padrão 2). Com
 `"sync_skills": true` no item `notion`, o `run --notify` também sincroniza quando há vaga nova.
 
+### Descoberta de empresas
+
+Greenhouse, Lever e Ashby não têm uma busca geral: cada empresa tem a sua página. O `discover`
+percorre as listas públicas de empresas do
+[job-board-aggregator](https://github.com/Feashliaa/job-board-aggregator) (MIT) e guarda as que
+têm vaga com o título e o perfil que você procura, no Brasil/LATAM ou remota. O `run` passa a
+consultar essas empresas sozinho, sem precisar listá-las em `sources`.
+
+```json
+"discover": {"profile": "pleno_ou_senior"}
+```
+
+```bash
+uv run busca-vagas discover --limit 20   # teste: 20 empresas por plataforma
+uv run busca-vagas discover              # varredura completa
+uv run busca-vagas discover --list       # empresas encontradas
+```
+
+São cerca de 16 mil empresas, uma consulta cada. As plataformas são varridas ao mesmo tempo, cada
+uma com até `workers` consultas simultâneas (padrão 4) e no máximo uma nova a cada `delay`
+segundos (padrão 0.15); se uma pedir para diminuir o ritmo, todas as consultas a ela esperam. O progresso fica em
+`data/discover.json`: se o computador desligar, a próxima execução continua de onde parou. O
+comando sai na hora se a última varredura completa tem menos de `min_interval_days` (padrão 1)
+ou se outra está em andamento, então o cron pode tentar várias vezes no dia:
+
+```cron
+*/30 * * * 6 cd /caminho/busca-vagas && .venv/bin/busca-vagas discover >> data/discover.log 2>&1
+```
+
+No `run --refresh`, cada empresa encontrada é consultada no máximo a cada `refresh_hours`
+(padrão 6). Falhas isoladas delas não geram aviso; só quando mais da metade falha.
+
 ### Currículo adaptado por vaga
 
 `busca-vagas cv` adapta o seu currículo para uma vaga com IA e grava `.md`, `.html` e `.pdf` em
@@ -393,10 +425,10 @@ src/busca_vagas/
 ├── domain/                  # entidades e regras puras (sem I/O)
 ├── application/
 │   ├── ports/               # interfaces: inbound, sources, llm, storage, notifier
-│   └── use_cases/           # search_jobs, pipeline, match_jobs, skills, tailor_resume (cv)
+│   └── use_cases/           # search_jobs, pipeline, match_jobs, skills, discover, tailor_resume (cv)
 ├── adapters/
 │   ├── inbound/cli.py
-│   └── outbound/            # sources/, llm/, storage/, notifiers/, resume/ (HTML e PDF)
+│   └── outbound/            # sources/, llm/, storage/, notifiers/, discovery/, resume/ (HTML e PDF)
 ├── config/                  # schema (pydantic → config.schema.json) e loader (JSON → domínio)
 ├── bootstrap.py             # composition root
 ├── prompts/                 # prompts padrão: match.md e tailor.md

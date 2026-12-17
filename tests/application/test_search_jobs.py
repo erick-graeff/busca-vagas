@@ -250,6 +250,19 @@ def test_stops_at_the_time_limit(rules):
     assert len(report.results) == 2 and report.pending == 8
 
 
+def test_discovered_sources_only_alert_when_most_fail(rules):
+    def run(*failures):
+        specs = [
+            SourceSpec(FakeSource([], f"lever:{i}", fail=f), PROFILE, discovered=True)
+            for i, f in enumerate(failures)
+        ]
+        return service(rules, sources=specs).run(SearchRequest()).errors
+
+    assert run(True, False, False) == []
+    [issue] = run(True, True, False)
+    assert issue.subject == "empresas do discover"
+
+
 def test_sources_run_in_parallel_and_keep_config_order(rules):
     import threading
 

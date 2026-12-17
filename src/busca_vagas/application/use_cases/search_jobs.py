@@ -34,6 +34,7 @@ MAX_ATTEMPTS = 5  # falhas da própria vaga numa etapa; depois disso ela segue s
 class SourceSpec:
     source: JobSource
     profile: SearchProfile
+    discovered: bool = False  # veio do `discover`: uma falha isolada não vira aviso
 
 
 class SearchJobsService:
@@ -81,13 +82,27 @@ class SearchJobsService:
         # [1] fetch e [2] dedupe por Posting.key (a primeira fonte que trouxer a vaga vence)
         candidates: dict[str, tuple[Posting, SearchProfile]] = {}
         total = 0
+        discovered_failures: list[str] = []
         for spec, postings in zip(self._sources, self._fetch_all(), strict=True):
             if isinstance(postings, SourceError):
-                errors.append(Issue(spec.source.name, str(postings)))
+                if spec.discovered:
+                    discovered_failures.append(str(postings))
+                else:
+                    errors.append(Issue(spec.source.name, str(postings)))
                 continue
             total += len(postings)
             for p in postings:
                 candidates.setdefault(p.key, (p, spec.profile))
+
+        discovered = sum(s.discovered for s in self._sources)
+        if discovered_failures and len(discovered_failures) * 2 > discovered:  # não é caso isolado
+            errors.append(
+                Issue(
+                    "empresas do discover",
+                    f"{len(discovered_failures)} de {discovered} falharam "
+                    f"(última: {discovered_failures[-1]})",
+                )
+            )
 
         # [3] perfil e [4] regras
         results: list[ScoredPosting] = []
