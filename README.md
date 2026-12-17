@@ -237,12 +237,20 @@ uv run busca-vagas skills --notion             # sincroniza
 | `Priority` (seleção)            | vai para o Notion  | High, Medium ou Low                                |
 | `Count` (número)                | vai para o Notion  | quantas vagas a pedem                              |
 | `Vagas` (relação)               | vai para o Notion  | linhas da base de vagas (só acrescenta)            |
+| `Category` (seleção)            | os dois            | o que é: linguagem, framework, banco...            |
+| `Área` (seleção)                | os dois            | assunto: IA/LLM, Backend, Dados, Segurança...      |
+| `Prioridade da área` (seleção)  | vai para o Notion  | High, Medium ou Low, somando a área toda           |
 | `My Proficiency` (seleção)      | volta do Notion    | Expert/Proficient = domina; as outras = não domina |
 
 `My Proficiency` preenchido no Notion vale mais que a avaliação da IA e que `--know`. As outras
-colunas (`Category`, `Notes`...) são suas e nunca são gravadas, e nenhuma linha é apagada. Só
-são criadas as habilidades pedidas em ao menos `skills_min_postings` vagas (padrão 2). Com
-`"sync_skills": true` no item `notion`, o `run --notify` também sincroniza quando há vaga nova.
+colunas (`Notes`...) são suas e nunca são gravadas, e nenhuma linha é apagada. Só são criadas as
+habilidades pedidas em ao menos `skills_min_postings` vagas (padrão 2). Com `"sync_skills": true` no
+item `notion`, o `run --notify` também sincroniza quando há vaga nova. Uma coluna que não existir na
+tabela é ignorada.
+
+`Category` e `Área` são preenchidas pela IA da seção `match` só onde estão vazias: o que você escolher
+no Notion fica. Um assunto espalhado em muitos nomes (RAG, LangChain, agentes...) aparece com a demanda
+real em `Prioridade da área`, que conta cada vaga uma vez. `Outros` não tem prioridade de área.
 
 ### Descoberta de empresas
 

@@ -3,6 +3,7 @@ from busca_vagas.domain.skills import (
     SkillRequirement,
     SkillSettings,
     aggregate,
+    area_priorities,
     known_by_ai,
     skill_slug,
 )
@@ -47,3 +48,16 @@ def test_aliases_and_duplicates_in_same_posting():
 def test_priority_thresholds_are_configurable():
     [s] = aggregate({"a": [req("Go", required=False)]}, SkillSettings(high=60, medium=50))
     assert (s.priority_score, s.priority) == (50, Priority.MEDIUM)
+
+
+def test_area_priority_counts_each_posting_once():
+    postings = {
+        "a": [req("RAG"), req("LangChain"), req("Inglês")],
+        "b": [req("Retrieval", required=False), req("Inglês")],
+        "c": [req("Rara"), req("Inglês")],
+        "d": [req("Inglês")],
+    }
+    areas = {"rag": "IA/LLM", "langchain": "IA/LLM", "ingles": "Outros"}
+    settings = SkillSettings(high=40, medium=20, aliases={"Retrieval": "RAG"})
+    # (2 + 1) / 8 = 38: as vagas sem a área contam no total, e "Outros" não tem prioridade
+    assert area_priorities(postings, areas, settings) == {"IA/LLM": Priority.MEDIUM}

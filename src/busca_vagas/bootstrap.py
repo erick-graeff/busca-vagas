@@ -24,6 +24,7 @@ from busca_vagas.adapters.outbound.sources.linkedin_email import LinkedInEmailSo
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
+from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.discover import COMPANIES_TABLE, DiscoverCompanies, is_relevant
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline
@@ -118,6 +119,7 @@ def build_search(
         catalog=build_catalog(config),
         skills_board=build_skills_board(config) if sync_skills else None,
         skills_min_postings=skills_min_postings(config),
+        skill_classifier=build_skill_classifier(config, model) if sync_skills and match else None,
         workers=config.workers,
         max_minutes=config.max_minutes,
         finder=finder,
@@ -268,6 +270,13 @@ def build_skills_board(config: AppConfig) -> NotionSkillsBoard:
         return NotionSkillsBoard.from_options(options)
     except ValueError as e:
         raise ConfigError(str(e)) from e
+
+
+def build_skill_classifier(config: AppConfig, model: str | None = None) -> SkillClassifier | None:
+    """A IA da seção `match`; sem ela, categoria e área ficam para a pessoa preencher."""
+    if config.match is None:
+        return None
+    return SkillClassifier(_build_llm(config.match, model), _prompt(None, "classify_skills.md"))
 
 
 def _notion_publisher(config: AppConfig) -> NotionResumePublisher:

@@ -387,7 +387,7 @@ def _skills(args: argparse.Namespace) -> int:
         print("erro: --dry-run só vale com --notion", file=sys.stderr)
         return EXIT_CONFIG_ERROR
     if args.notion:
-        return _sync_skills(catalog, config, args.dry_run)
+        return _sync_skills(catalog, config, args.dry_run, args.model)
 
     rows = catalog.skills()
     if args.json:
@@ -411,13 +411,18 @@ def _skills(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _sync_skills(catalog, config, dry_run: bool) -> int:
+def _sync_skills(catalog, config, dry_run: bool, model: str | None) -> int:
     from busca_vagas.application.ports.skills import SkillsBoardError
-    from busca_vagas.bootstrap import build_skills_board, skills_min_postings
+    from busca_vagas.bootstrap import build_skill_classifier, build_skills_board, skills_min_postings
     from busca_vagas.config.loader import ConfigError
 
     try:
-        result = catalog.sync(build_skills_board(config), skills_min_postings(config), dry_run=dry_run)
+        result = catalog.sync(
+            build_skills_board(config),
+            skills_min_postings(config),
+            classifier=build_skill_classifier(config, model),
+            dry_run=dry_run,
+        )
     except ConfigError as e:
         print(f"erro: {e}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
@@ -428,8 +433,13 @@ def _sync_skills(catalog, config, dry_run: bool) -> int:
         print("simulação: nada foi gravado")
     for name, known in result.marks.items():
         print(f"do Notion: {name} = {'domina' if known else 'não domina'}")
+    for name, labels in result.classified.items():
+        print(f"classificada pela IA: {name} = {labels.category or '?'} · {labels.area or '?'}")
     print(f"criadas no Notion ({len(result.created)}): {', '.join(result.created) or '-'}")
     print(f"atualizadas no Notion ({len(result.updated)}): {', '.join(result.updated) or '-'}")
+    if result.classify_error:
+        print(f"AVISO: categorias das habilidades: {result.classify_error}", file=sys.stderr)
+        return EXIT_PARTIAL
     return EXIT_OK
 
 

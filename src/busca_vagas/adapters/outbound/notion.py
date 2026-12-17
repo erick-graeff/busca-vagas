@@ -32,7 +32,7 @@ from busca_vagas.application.ports.resume import PublishError
 from busca_vagas.application.ports.skills import SkillsBoardError, SkillsSync
 from busca_vagas.domain.hiring import guess_language
 from busca_vagas.domain.models import Posting, ScoredPosting
-from busca_vagas.domain.skills import skill_slug
+from busca_vagas.domain.skills import SkillLabels, skill_slug
 
 API = "https://api.notion.com/v1"
 NOTION_VERSION = "2025-09-03"
@@ -393,6 +393,9 @@ SKILL_LEVEL = "My Proficiency"
 SKILL_PRIORITY = "Priority"
 SKILL_COUNT = "Count"
 SKILL_JOBS = "Vagas"
+SKILL_CATEGORY = "Category"
+SKILL_AREA = "Área"
+SKILL_AREA_PRIORITY = "Prioridade da área"
 KNOWN_LEVELS = {
     "Expert": True,
     "Proficient": True,
@@ -407,9 +410,10 @@ MAX_RELATIONS = 100  # limite da API por gravação
 class NotionSkillsBoard:
     """Tabela de habilidades no Notion.
 
-    Vai para lá: a habilidade (linha nova), Priority, Count (vagas que a pedem) e a relação
-    Vagas com a base de candidaturas. Volta: My Proficiency. Category, Notes e My Proficiency
-    são suas e nunca são gravadas; nenhuma linha é apagada e nenhuma vaga ligada à mão é solta.
+    Vai para lá: a habilidade (linha nova), Priority, Count (vagas que a pedem), Prioridade da área
+    e a relação Vagas com a base de candidaturas. Volta: My Proficiency. Category e Área vão só para
+    células vazias, e o que você escolher lá volta e vale mais. Notes e My Proficiency são suas e
+    nunca são gravadas; nenhuma linha é apagada e nenhuma vaga ligada à mão é solta.
     """
 
     def __init__(self, skills: NotionClient, jobs: NotionClient):
@@ -445,6 +449,18 @@ class NotionSkillsBoard:
         except NotionError as e:
             raise SkillsBoardError(str(e)) from None
 
+    def labels(self) -> dict[str, SkillLabels]:
+        try:
+            return {
+                plain_text(page["properties"][SKILL_NAME]): SkillLabels(
+                    _select(page["properties"].get(SKILL_CATEGORY)),
+                    _select(page["properties"].get(SKILL_AREA)),
+                )
+                for page in self._rows()
+            }
+        except NotionError as e:
+            raise SkillsBoardError(str(e)) from None
+
     def push(self, rows: Sequence[dict[str, Any]], *, dry_run: bool = False) -> SkillsSync:
         result = SkillsSync()
         try:
@@ -461,16 +477,19 @@ class NotionSkillsBoard:
                 values = {
                     SKILL_PRIORITY: PRIORITY_NAMES.get(row["priority"], ""),
                     SKILL_COUNT: len(row["postings"]),
+                    SKILL_AREA_PRIORITY: PRIORITY_NAMES.get(row["area_priority"], ""),
                 }
+                labels = {SKILL_CATEGORY: row["category"], SKILL_AREA: row["area"]}
                 linked = {job_pages[k] for k in row["postings"] if k in job_pages}
                 if page is None:
-                    properties = to_properties({SKILL_NAME: row["name"], **values}, schema)
+                    properties = to_properties({SKILL_NAME: row["name"], **values, **labels}, schema)
                     if linked:
                         properties[SKILL_JOBS] = _relation(sorted(linked)[:MAX_RELATIONS])
                     if not dry_run:
                         self.skills.create_page(properties)
                     result.created.append(row["name"])
                     continue
+                values |= {c: v for c, v in labels.items() if not _select(page["properties"].get(c))}
                 properties = self._changes(page, to_properties(values, schema), linked)
                 if properties:
                     if not dry_run:
@@ -491,6 +510,8 @@ class NotionSkillsBoard:
                 old = {"name": (old or {}).get("name")}
             if old != new:
                 changes[column] = value
+        if SKILL_AREA_PRIORITY not in wanted and _select(current.get(SKILL_AREA_PRIORITY)):
+            changes[SKILL_AREA_PRIORITY] = {"select": None}  # a área mudou para uma sem prioridade
         if linked:
             already = self.skills.relation_ids(page, SKILL_JOBS)
             union = already | linked

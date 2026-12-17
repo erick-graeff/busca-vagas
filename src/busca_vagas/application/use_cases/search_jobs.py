@@ -18,6 +18,7 @@ from busca_vagas.application.ports.skills import SkillsBoard, SkillsBoardError
 from busca_vagas.application.ports.sources import JobSource, SourceError
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
+from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, Stage
 from busca_vagas.application.use_cases.skills import SkillsCatalog
@@ -53,6 +54,7 @@ class SearchJobsService:
         catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
         skills_board: SkillsBoard | None = None,  # quadro externo de habilidades (Notion)
         skills_min_postings: int = 2,
+        skill_classifier: SkillClassifier | None = None,  # categoria e área das habilidades novas
         finder: DescriptionFinder | None = None,  # completa as vagas sem descrição
         max_minutes: float = 25,  # depois disso não começa outra vaga: fica para a próxima execução
         workers: int = 4,  # consultas simultâneas a cada plataforma
@@ -68,6 +70,7 @@ class SearchJobsService:
         self._catalog = catalog
         self._skills_board = skills_board
         self._skills_min_postings = skills_min_postings
+        self._skill_classifier = skill_classifier
         self._finder = finder
         self._max_seconds = max_minutes * 60
         self._monotonic = monotonic
@@ -322,7 +325,11 @@ class SearchJobsService:
             self._catalog.rebuild()
             if self._skills_board:
                 try:
-                    self._catalog.sync(self._skills_board, self._skills_min_postings)
+                    synced = self._catalog.sync(
+                        self._skills_board, self._skills_min_postings, classifier=self._skill_classifier
+                    )
+                    if synced.classify_error:
+                        errors.append(Issue("categorias das habilidades", synced.classify_error))
                 except SkillsBoardError as e:
                     errors.append(Issue("habilidades no quadro", str(e)))
         return report

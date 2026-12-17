@@ -45,7 +45,7 @@ Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga
 
 - `Posting.key` (`fonte:empresa:id`) é a identidade da vaga em todo lugar, inclusive na coluna "ID da vaga" do Notion. Mudar sua formação faz vagas antigas voltarem como novas.
 - A chave do cache de match é o hash de modelo + prompt completo: alterar `prompts/match.md` ou o currículo invalida as avaliações salvas.
-- Em `skills`, `known`, `known_source` e `notes` são da pessoa e sobrevivem ao recálculo. No Notion, o notificador nunca altera linhas existentes.
+- Em `skills`, `known`, `known_source` e `notes` são da pessoa e sobrevivem ao recálculo; `category` e `area` também, e a IA só preenche o que está vazio no Notion. No Notion, o notificador nunca altera linhas existentes.
 
 ### Currículo (`cv`)
 

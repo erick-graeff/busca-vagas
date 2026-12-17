@@ -16,6 +16,7 @@ from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.notifier import NotifierError
 from busca_vagas.application.ports.resume import PublishError
 from busca_vagas.domain.models import MatchResult, ScoredPosting
+from busca_vagas.domain.skills import SkillLabels
 from tests.conftest import make_posting
 
 TOKEN = "ntn_SEGREDO"
@@ -267,6 +268,9 @@ SKILLS_SCHEMA = {
     "Count": "number",
     "Vagas": "relation",
     "Notes": "rich_text",
+    "Category": "select",
+    "Área": "select",
+    "Prioridade da área": "select",
 }
 
 
@@ -300,7 +304,8 @@ def skill_page(id_, name, level=None, priority=None, count=None, jobs=()):
 
 
 def skill_row(name, postings, priority="alta", listed=True):
-    return {"slug": name.lower(), "name": name, "postings": postings, "priority": priority, "listed": listed}
+    row = {"slug": name.lower(), "name": name, "postings": postings, "priority": priority, "listed": listed}
+    return {**row, "category": "", "area": "", "area_priority": ""}
 
 
 def test_skills_board_reads_marks():
@@ -346,6 +351,25 @@ def test_skills_board_push_only_writes_demand():
     assert created["Requirement"]["title"][0]["text"]["content"] == "AWS"
     assert created["Vagas"] == {"relation": [{"id": "p-a"}, {"id": "p-b"}]}
     assert "My Proficiency" not in created
+
+
+def test_skills_board_labels_fill_only_empty_cells():
+    def select(name):
+        return {"type": "select", "select": {"name": name}}
+
+    page = skill_page("1", "RAG", priority="High", count=0)
+    page["properties"] |= {"Category": select("Minha"), "Prioridade da área": select("Low")}
+    skills = FakeSkills([page])
+    board = NotionSkillsBoard(skills, FakeSkills([]))
+    assert board.labels() == {"RAG": SkillLabels("Minha", "")}
+    labels = {"category": "Domain Knowledge", "area": "IA/LLM", "area_priority": "alta"}
+    board.push([{**skill_row("RAG", []), **labels}, {**skill_row("MCP", []), **labels}])
+    high = {"select": {"name": "High"}}
+    area = {"select": {"name": "IA/LLM"}}
+    assert skills.updated == [("1", {"Prioridade da área": high, "Área": area})]
+    assert skills.created[0]["Category"] == {"select": {"name": "Domain Knowledge"}}
+    board.push([{**skill_row("RAG", []), **labels, "area": "Outros", "area_priority": ""}])
+    assert skills.updated[1][1]["Prioridade da área"] == {"select": None}
 
 
 def test_skills_board_relation_beyond_first_page():

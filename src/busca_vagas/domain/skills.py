@@ -8,8 +8,22 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+
+# O que a habilidade é (nomes das opções de "Category" no Notion) e a que assunto pertence.
+CATEGORIES = (
+    "Programming Language",
+    "Framework/Library",
+    "Database",
+    "Tool/Software",
+    "Cloud/DevOps",
+    "Soft Skill",
+    "Domain Knowledge",
+    "Certification",
+)
+OTHER_AREA = "Outros"  # sobras sem relação entre si: não tem prioridade de área
+AREAS = ("IA/LLM", "Backend", "Frontend", "Dados", "Cloud/DevOps", "Segurança", OTHER_AREA)
 
 
 class Priority(StrEnum):
@@ -30,6 +44,16 @@ class SkillRequirement:
     name: str
     required: bool = True  # False = diferencial/desejável
     candidate_has: bool | None = None  # o currículo mostra essa habilidade? None = a IA não disse
+
+
+@dataclass(frozen=True)
+class SkillLabels:
+    category: str = ""  # '' = sem classificação
+    area: str = ""
+
+    @property
+    def complete(self) -> bool:
+        return bool(self.category and self.area)
 
 
 @dataclass(frozen=True)
@@ -116,6 +140,24 @@ def aggregate(
             )
         )
     return sorted(stats, key=lambda s: (-s.priority_score, -len(s.postings), s.name.lower()))
+
+
+def area_priorities(
+    postings: Mapping[str, Sequence[SkillRequirement]],
+    areas: Mapping[str, str],
+    settings: SkillSettings = SkillSettings(),
+) -> dict[str, Priority]:
+    """Prioridade de cada área, com a mesma conta das habilidades: uma vaga que pede várias da mesma
+    área conta uma vez. `areas` mapeia o slug da habilidade para a área; as sem área não contam."""
+    aliases = {skill_slug(k): skill_slug(v) for k, v in settings.aliases.items()}
+
+    def area_of(skill: SkillRequirement) -> str:
+        slug = skill_slug(skill.name)
+        return areas.get(aliases.get(slug, slug), "")
+
+    by_area = {k: [SkillRequirement(area_of(s), s.required) for s in v] for k, v in postings.items()}
+    stats = aggregate(by_area, replace(settings, aliases={}))
+    return {s.name: s.priority for s in stats if s.name != OTHER_AREA}
 
 
 def known_by_ai(stats: SkillStats) -> bool | None:
