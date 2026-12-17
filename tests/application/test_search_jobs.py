@@ -181,3 +181,43 @@ def test_non_critical_notifier_failure_still_marks_seen(rules):
     report = svc.run(SearchRequest(new_only=True, notify=True))
     assert store.get("seen", "fake:acme:1")  # o Telegram não reenvia no próximo cron
     assert any("notion fora do ar" in str(e) for e in report.errors)
+
+
+def test_sources_run_in_parallel_and_keep_config_order(rules):
+    import threading
+
+    both = threading.Barrier(2, timeout=5)  # só passa se as duas fontes rodarem ao mesmo tempo
+
+    class Meeting(FakeSource):
+        def fetch(self):
+            both.wait()
+            return super().fetch()
+
+    first, second = make_posting(description="Python, AWS"), make_posting(description="Python")
+    for names in (("lever:a", "lever:b"), ("lever:a", "ashby:b")):
+        specs = [SourceSpec(Meeting([p], n), PROFILE) for p, n in zip((first, second), names, strict=True)]
+        report = service(rules, sources=specs).run(SearchRequest())
+        assert [r.posting.description for r in report.results] == ["Python, AWS"]
+
+
+def test_requests_per_platform_are_limited(rules):
+    import threading
+    import time
+
+    lock, running, peak = threading.Lock(), 0, 0
+
+    class Slow(FakeSource):
+        def fetch(self):
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+            time.sleep(0.01)
+            with lock:
+                running -= 1
+            return []
+
+    service(rules, sources=[SourceSpec(Slow([], f"lever:{i}"), PROFILE) for i in range(20)]).run(
+        SearchRequest()
+    )
+    assert 1 < peak <= 4

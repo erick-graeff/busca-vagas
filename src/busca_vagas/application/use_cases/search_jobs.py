@@ -2,6 +2,7 @@
 mapa de habilidades → report."""
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -41,6 +42,7 @@ class SearchJobsService:
         catalog: SkillsCatalog | None = None,  # mapa de habilidades (vagas notificadas)
         skills_board: SkillsBoard | None = None,  # quadro externo de habilidades (Notion)
         skills_min_postings: int = 2,
+        workers: int = 4,  # consultas simultâneas a cada plataforma
         clock: Callable[[], datetime] = datetime.now,
     ):
         self._sources = sources
@@ -52,6 +54,7 @@ class SearchJobsService:
         self._catalog = catalog
         self._skills_board = skills_board
         self._skills_min_postings = skills_min_postings
+        self._workers = workers
         self._clock = clock
 
     def run(self, request: SearchRequest) -> SearchReport:
@@ -64,11 +67,9 @@ class SearchJobsService:
         # [1] fetch e [2] dedupe por Posting.key (a primeira fonte que trouxer a vaga vence)
         candidates: dict[str, tuple[Posting, SearchProfile]] = {}
         total = 0
-        for spec in self._sources:
-            try:
-                postings = spec.source.fetch()
-            except SourceError as e:
-                errors.append(Issue(spec.source.name, str(e)))
+        for spec, postings in zip(self._sources, self._fetch_all(), strict=True):
+            if isinstance(postings, SourceError):
+                errors.append(Issue(spec.source.name, str(postings)))
                 continue
             total += len(postings)
             for p in postings:
@@ -140,3 +141,27 @@ class SearchJobsService:
         for reporter in self._reporters:
             reporter.notify(report)
         return report
+
+    def _fetch_all(self) -> list[list[Posting] | SourceError]:
+        """Consulta as fontes em paralelo e devolve os resultados na ordem da configuração (a
+        deduplicação depende dela). Cada plataforma ("lever", "gupy"...) tem o seu limite de
+        consultas simultâneas: são servidores diferentes, e nenhum recebe uma rajada."""
+
+        def fetch(source: JobSource) -> list[Posting] | SourceError:
+            try:
+                return source.fetch()
+            except SourceError as e:
+                return e
+
+        platforms = [spec.source.name.partition(":")[0] for spec in self._sources]
+        pools = {platform: ThreadPoolExecutor(self._workers) for platform in set(platforms)}
+        with self._store.batch():  # o cache das fontes é gravado uma vez só
+            try:
+                futures = [
+                    pools[platform].submit(fetch, spec.source)
+                    for platform, spec in zip(platforms, self._sources, strict=True)
+                ]
+                return [f.result() for f in futures]
+            finally:  # bug ou Ctrl+C: não espera a fila inteira
+                for pool in pools.values():
+                    pool.shutdown(cancel_futures=True)

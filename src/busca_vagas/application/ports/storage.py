@@ -1,3 +1,4 @@
+from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 
@@ -7,6 +8,7 @@ class KeyValueStore(Protocol):
     Namespaces usados hoje: "sources" (cache das fontes), "match" (cache da IA),
     "seen" (vagas já vistas), "alerts" (falhas já avisadas). O "banco" do mapa de
     habilidades usa outro store, com as tabelas "postings" e "skills".
+    As fontes são consultadas em paralelo: as operações precisam aceitar várias threads.
     Valores precisam ser serializáveis em JSON.
     """
 
@@ -20,4 +22,8 @@ class KeyValueStore(Protocol):
 
     def items(self, namespace: str) -> dict[str, Any]:
         """Todos os registros do namespace (cópia rasa)."""
+        ...
+
+    def batch(self) -> AbstractContextManager[None]:
+        """Adia a gravação em disco para o fim do bloco (muitas gravações seguidas)."""
         ...

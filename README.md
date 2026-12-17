@@ -303,6 +303,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `profiles`             | Perfis por nome: `levels` (`junior`, `pleno`, `senior`, `master`), `countries`, `remote_only`, `max_age_days` (descarta vagas publicadas há mais de N dias). |
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
+| `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
 | `notifiers`            | Acionados com `--notify`.                                                  |
 | `skills`               | Mapa de habilidades: `high`, `medium` (limiares da prioridade) e `aliases`. |
 
@@ -351,7 +352,8 @@ As dependências apontam sempre para dentro: `adapters → application → domai
 ### Pipeline (`application/use_cases/search_jobs.py`)
 
 ```
- [1] fetch          cada fonte da config (com cache, a menos que --refresh)
+ [1] fetch          todas as fontes em paralelo, até `workers` consultas por plataforma (com
+                    cache, a menos que --refresh)
  [2] dedupe         por Posting.key = "fonte:empresa:id"
  [3] perfil         país · remoto · senioridade
  [4] regras         título · stacks · palavra obrigatória · pontuação

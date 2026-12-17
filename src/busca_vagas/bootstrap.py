@@ -104,6 +104,7 @@ def build_search(
         catalog=build_catalog(config),
         skills_board=build_skills_board(config) if sync_skills else None,
         skills_min_postings=skills_min_postings(config),
+        workers=config.workers,
     )
 
 

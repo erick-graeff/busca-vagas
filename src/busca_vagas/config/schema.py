@@ -238,6 +238,12 @@ class AppConfig(_Strict):
     levels: LevelsConfig = LevelsConfig()
     profiles: dict[str, ProfileConfig] = Field(min_length=1, description="Perfis de busca, por nome.")
     sources: list[SourceConfig] = Field(min_length=1, description="Fontes de vagas.")
+    workers: int = Field(
+        4,
+        ge=1,
+        le=8,
+        description="No `run`, consultas simultâneas a cada plataforma (as plataformas sempre andam juntas).",
+    )
     match: MatchConfig | None = None
     cv: CvConfig | None = None
     output: OutputConfig = OutputConfig()

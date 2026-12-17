@@ -558,6 +558,14 @@
       "title": "Sources",
       "type": "array"
     },
+    "workers": {
+      "default": 4,
+      "description": "No `run`, consultas simultâneas a cada plataforma (as plataformas sempre andam juntas).",
+      "maximum": 8,
+      "minimum": 1,
+      "title": "Workers",
+      "type": "integer"
+    },
     "match": {
       "anyOf": [
         {

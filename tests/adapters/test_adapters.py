@@ -345,3 +345,19 @@ def test_secondary_locations_are_kept():
 
     item = {"id": "1", "title": "Dev", "location": "New York", "secondaryLocations": [{"location": "Brazil"}]}
     assert AshbySource("x").parse(item).location == "New York / Brazil"
+
+
+def test_json_store_batch_writes_once_at_the_end(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+
+    store = JsonStore(tmp_path)
+    with pytest.raises(RuntimeError), store.batch():
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: store.set("sources", str(i), i), range(200)))
+        assert not (tmp_path / "sources.json").exists()
+        raise RuntimeError  # mesmo com erro, o que já foi guardado vai para o disco
+    assert len(JsonStore(tmp_path).items("sources")) == 200
+    store.set("sources", "x", 1)  # fora do batch, grava na hora
+    assert JsonStore(tmp_path).has("sources", "x")
