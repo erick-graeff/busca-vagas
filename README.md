@@ -450,6 +450,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `profiles`             | Perfis por nome: `levels` (`junior`, `pleno`, `senior`, `master`), `countries`, `remote_only`, `max_age_days` (descarta vagas publicadas há mais de N dias). |
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
+| `match.areas`          | Áreas aceitas, informadas pela IA (veja [Área da vaga](#área-da-vaga)). Vazio = todas. |
 | `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
 | `max_minutes`          | No `run`, depois de N minutos deixa o resto para a próxima execução (padrão 25). |
 | `notifiers`            | Acionados com `--notify`.                                                  |
@@ -457,6 +458,23 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 
 Os termos são palavras inteiras, sem diferenciar maiúsculas: `sql` não casa em "NoSQL", `java`
 não casa em "JavaScript".
+
+### Área da vaga
+
+O título nem sempre diz o que a vaga é: "engineer" serve para software, redes ou mecânica. Na mesma
+avaliação do `--match`, a IA informa a área do trabalho principal, e `match.areas` diz quais interessam:
+
+```json
+"match": {"resume": "curriculo.md", "areas": ["software", "ia"]}
+```
+
+As áreas são `software`, `ia`, `dados`, `seguranca`, `infra` e `outra`. As vagas das demais não são
+notificadas: aparecem no fim da saída como `[descartada]`, com o motivo, e ficam em `data/seen.json`. Se
+a vaga veio da triagem do Notion, a linha vira "Descartada". Sem uma área reconhecida, a vaga passa.
+
+```bash
+grep -a -A1 "^\[descartada\]" data/cron.log   # para conferir o que foi descartado
+```
 
 ### Vagas em inglês
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from busca_vagas.application.ports.descriptions import DescriptionFinder
-from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
+from busca_vagas.application.ports.inbound import Discarded, Issue, SearchReport, SearchRequest
 from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
 from busca_vagas.application.ports.skills import SkillsBoard, SkillsBoardError
 from busca_vagas.application.ports.sources import JobSource, SourceError, TriageSource
@@ -22,6 +22,7 @@ from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, Stage
 from busca_vagas.application.use_cases.skills import SkillsCatalog
+from busca_vagas.domain.areas import JobArea, area_rejection
 from busca_vagas.domain.filtering import passes_profile, rank, rejection, same_job_key, score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
@@ -65,6 +66,7 @@ class SearchJobsService:
         skill_classifier: SkillClassifier | None = None,  # categoria e área das habilidades novas
         finder: DescriptionFinder | None = None,  # completa as vagas sem descrição
         max_minutes: float = 25,  # depois disso não começa outra vaga: fica para a próxima execução
+        areas: frozenset[JobArea] = frozenset(),  # áreas aceitas, na avaliação da IA (vazio = todas)
         workers: int = 4,  # consultas simultâneas a cada plataforma
         clock: Callable[[], datetime] = datetime.now,
         monotonic: Callable[[], float] = time.monotonic,
@@ -82,6 +84,7 @@ class SearchJobsService:
         self._finder = finder
         self._max_seconds = max_minutes * 60
         self._monotonic = monotonic
+        self._areas = areas
         self._workers = workers
         self._clock = clock
 
@@ -92,6 +95,7 @@ class SearchJobsService:
         now = self._clock()
         self._deadline = self._monotonic() + self._max_seconds
         errors: list[Issue] = []
+        discarded: list[Discarded] = []
 
         # [1] fetch e [2] dedupe por Posting.key (a primeira fonte que trouxer a vaga vence)
         candidates: dict[str, tuple[Posting, SearchProfile]] = {}
@@ -147,12 +151,14 @@ class SearchJobsService:
             shown = new + known
             if request.match:
                 errors += self._match_now(shown)
+                shown = self._wanted_areas(shown, discarded)
             report = SearchReport(
                 generated_at=now,
                 total_fetched=total,
                 results=rank(shown),
                 new_keys=frozenset(r.posting.key for r in new),
                 errors=errors,
+                discarded=discarded,
             )
         else:
             pipeline = Pipeline(self._store, self._clock)
@@ -161,17 +167,24 @@ class SearchJobsService:
                     if r.posting.key not in pipeline:
                         pipeline.add(r, self._first_stage(r))
             selected = {r.posting.key for r in results}
-            rejected = {k: s for k, s in triage.items() if k not in selected and k not in pipeline}
-            errors += self._reject(rejected, candidates, now)
+            reasons = {
+                k: rejection(*candidates[k], self._rules, now)
+                for k in triage
+                if k not in selected and k not in pipeline
+            }
+            errors += self._reject(reasons, triage)[1]
             # [6] cada etapa processa as vagas que estão nela, inclusive as de execuções anteriores
             errors += self._find_descriptions(pipeline, now)
             if request.match:
                 errors += self._evaluate(pipeline)
+                errors += self._discard_areas(pipeline, triage, discarded, now)
                 errors += self._match_now(known)
-            ready = pipeline.items(Stage.NOTIFY)
+                known = self._wanted_areas(known, discarded)
+            ready = [i for i in pipeline.items(Stage.NOTIFY) if not self._area_rejection(i.result)]
             if not request.match:  # sem IA nesta execução: entrega sem a nota
                 ready += pipeline.items(Stage.MATCH)
             report = self._deliver(pipeline, ready, known, errors, total, now)
+            report.discarded = discarded
 
         # [9] report (console, arquivo), já com eventuais erros de notificação
         for reporter in self._reporters:
@@ -185,24 +198,50 @@ class SearchJobsService:
             return Stage.MATCH
         return Stage.DESCRIPTION if self._finder else Stage.NOTIFY
 
-    def _reject(
+    @staticmethod
+    def _reject(reasons: dict[str, str], triage: dict[str, TriageSource]) -> tuple[set[str], list[Issue]]:
+        """Devolve à fonte de triagem as vagas reprovadas. Retorna as que não deu para devolver."""
+        by_source: dict[str, tuple[TriageSource, dict[str, str]]] = {}
+        for key, reason in reasons.items():
+            by_source.setdefault(triage[key].name, (triage[key], {}))[1][key] = reason
+        failed: set[str] = set()
+        errors = []
+        for source, rejected in by_source.values():
+            try:
+                source.reject(rejected)
+            except SourceError as e:  # a linha continua esperando: tenta de novo na próxima
+                failed |= set(rejected)
+                errors.append(Issue(f"{source.name}: vagas reprovadas", str(e)))
+        return failed, errors
+
+    def _area_rejection(self, r: ScoredPosting) -> str:
+        return area_rejection(r.match.area, self._areas) if r.match else ""
+
+    def _wanted_areas(self, results: list[ScoredPosting], discarded: list[Discarded]) -> list[ScoredPosting]:
+        discarded += [Discarded(r.posting, why) for r in results if (why := self._area_rejection(r))]
+        return [r for r in results if not self._area_rejection(r)]
+
+    def _discard_areas(
         self,
-        rejected: dict[str, TriageSource],
-        candidates: dict[str, tuple[Posting, SearchProfile]],
+        pipeline: Pipeline,
+        triage: dict[str, TriageSource],
+        discarded: list[Discarded],
         now: datetime,
     ) -> list[Issue]:
-        """Devolve à fonte de triagem as vagas que o filtro reprovou."""
-        by_source: dict[str, tuple[TriageSource, dict[str, str]]] = {}
-        for key, source in rejected.items():
-            posting, profile = candidates[key]
-            reasons = by_source.setdefault(source.name, (source, {}))[1]
-            reasons[key] = rejection(posting, profile, self._rules, now)
-        errors = []
-        for source, reasons in by_source.values():
-            try:
-                source.reject(reasons)
-            except SourceError as e:  # a linha continua esperando: tenta de novo na próxima
-                errors.append(Issue(f"{source.name}: vagas reprovadas", str(e)))
+        """Tira do pipeline as vagas já avaliadas que são de uma área que não interessa. Elas viram
+        vistas, com o motivo, e as da triagem são devolvidas."""
+        found = {
+            i.key: (i, why) for i in pipeline.items(Stage.NOTIFY) if (why := self._area_rejection(i.result))
+        }
+        failed, errors = self._reject({k: why for k, (_, why) in found.items() if k in triage}, triage)
+        with self._store.batch():
+            for key, (item, why) in found.items():
+                if key in failed:  # fica no pipeline, sem ser notificada, para devolver na próxima
+                    continue
+                seen = {"first_seen": item.queued_at or now.isoformat(), "discarded": why}
+                self._store.set(SEEN_NAMESPACE, key, seen)
+                pipeline.remove(key)
+                discarded.append(Discarded(item.result.posting, why))
         return errors
 
     def _out_of_time(self) -> bool:

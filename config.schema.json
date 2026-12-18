@@ -234,6 +234,18 @@
       "title": "FilterConfig",
       "type": "object"
     },
+    "JobArea": {
+      "enum": [
+        "software",
+        "ia",
+        "dados",
+        "seguranca",
+        "infra",
+        "outra"
+      ],
+      "title": "JobArea",
+      "type": "string"
+    },
     "KeywordConfig": {
       "additionalProperties": false,
       "description": "Palavra-chave: um nome e os termos que a representam.",
@@ -377,6 +389,15 @@
           "default": null,
           "description": "Prompt próprio. Vazio = prompt padrão do pacote.",
           "title": "Prompt"
+        },
+        "areas": {
+          "default": [],
+          "description": "Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, e as de outra área são descartadas com o motivo. Vazio = todas. Um prompt próprio precisa pedir o campo 'area'.",
+          "items": {
+            "$ref": "#/$defs/JobArea"
+          },
+          "title": "Areas",
+          "type": "array"
         }
       },
       "required": [

@@ -38,6 +38,7 @@ Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga
 - Falhas não fatais viram `Issue` no relatório (saída 2), não exceções. `Issue.subject` precisa ser estável entre execuções: é por ele que o alerta sai uma vez só e que se detecta o "voltou a funcionar".
 - Cota da IA esgotada (`LLMError.retry_after`) pausa a avaliação até o horário informado e não conta como falha da vaga.
 - A fonte `notion` (`TriageSpec`) lê linhas "Aguardando triagem": elas ignoram as vistas e o cache, e toda linha lida precisa de resposta. As aprovadas são respondidas pelo notificador e as reprovadas por `reject`, com o motivo de `filtering.rejection`.
+- A IA só classifica a área da vaga (`MatchResult.area`); quem descarta é `domain/areas.py`, pela lista `match.areas`. Área vazia ou desconhecida não descarta.
 - Cada porta tem sua exceção (`SourceError`, `LLMError`, `NotifierError`, `PublishError`, `SkillsBoardError`); os adapters traduzem os erros de rede para ela, sem expor tokens nas mensagens.
 
 ### Dados

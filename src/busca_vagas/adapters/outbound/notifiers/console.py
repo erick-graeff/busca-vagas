@@ -35,5 +35,8 @@ class ConsoleNotifier:
                     print(f"      IA: {r.match.score}/100 - {r.match.summary}", file=out)
                 else:
                     print(f"      IA: erro - {r.match.error}", file=out)
+        for d in report.discarded:
+            print(f"[descartada] {d.posting.title}  ({d.posting.company}): {d.reason}", file=out)
+            print(f"      {d.posting.url}", file=out)
         for error in report.errors:
             print(f"AVISO: {error}", file=sys.stderr)

@@ -7,6 +7,7 @@ from busca_vagas.application.ports.inbound import SearchRequest
 from busca_vagas.application.ports.sources import SourceError
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.search_jobs import SearchJobsService, SourceSpec, TriageSpec
+from busca_vagas.domain.areas import JobArea
 from busca_vagas.domain.models import Level
 from busca_vagas.domain.rules import SearchProfile
 from tests.application.fakes import FakeLLM, FakeNotifier, FakeSource, InMemoryStore
@@ -470,3 +471,68 @@ def test_triage_waiting_for_the_ai_is_not_rejected_or_duplicated(rules):
         svc = service(rules, sources=[TriageSpec(triage, PROFILE)], store=store, llm=FakeLLM(fail=True))
         assert svc.run(request).pending == 1
     assert triage.rejected == {}
+
+
+class AreaLLM(FakeLLM):
+    """A área é a primeira palavra do título."""
+
+    def complete(self, prompt):
+        self.calls.append(prompt)
+        return f'{{"score": 70, "area": "{prompt.split()[0]}"}}'
+
+
+def _by_area(rules, sources, store, notifier=None):
+    return SearchJobsService(
+        sources=sources,
+        rules=rules,
+        store=store,
+        notifiers=[notifier] if notifier else [],
+        matcher=MatchJobs(AreaLLM(), store, "{title}", "cv"),
+        areas=frozenset({JobArea.SOFTWARE, JobArea.AI}),
+    )
+
+
+AREA_POSTINGS = [
+    make_posting(id=area, title=f"{area} Senior Python Developer")
+    for area in ("software", "ia", "seguranca", "xyz")
+]
+
+
+def test_postings_of_other_areas_are_discarded_after_the_ai(rules):
+    store, notifier = InMemoryStore(), FakeNotifier()
+    request = SearchRequest(match=True, new_only=True, notify=True)
+    sources = [SourceSpec(FakeSource(AREA_POSTINGS), PROFILE)]
+    report = _by_area(rules, sources, store, notifier).run(request)
+    # uma área que a IA inventou não descarta: na dúvida, a vaga aparece
+    assert {r.posting.id for r in notifier.reports[0].results} == {"software", "ia", "xyz"}
+    assert [(d.posting.id, d.reason) for d in report.discarded] == [
+        ("seguranca", "a área, segundo a IA, é segurança")
+    ]
+    assert store.get("seen", "fake:acme:seguranca")["discarded"] == "a área, segundo a IA, é segurança"
+    assert store.items("pipeline") == {}
+    again = _by_area(rules, sources, store, notifier).run(request)
+    assert (again.results, again.discarded) == ([], [])
+
+
+def test_area_also_applies_without_notify(rules):
+    store = InMemoryStore()
+    sources = [SourceSpec(FakeSource(AREA_POSTINGS), PROFILE)]
+    report = _by_area(rules, sources, store).run(SearchRequest(match=True))
+    assert {r.posting.id for r in report.results} == {"software", "ia", "xyz"}
+    assert [d.posting.id for d in report.discarded] == ["seguranca"]
+    assert store.items("seen") == {}
+
+
+def test_triage_of_another_area_goes_back_with_the_reason(rules):
+    store, notifier = InMemoryStore(), FakeNotifier()
+    request = SearchRequest(match=True, new_only=True, notify=True)
+    posting = AREA_POSTINGS[2]
+    broken = [TriageSpec(FakeTriage([posting], fail_reject=True), PROFILE)]
+    report = _by_area(rules, broken, store, notifier).run(request)
+    assert (report.results, report.discarded, report.pending) == ([], [], 1)  # espera para responder
+
+    triage = FakeTriage([posting])
+    report = _by_area(rules, [TriageSpec(triage, PROFILE)], store, notifier).run(request)
+    assert triage.rejected == {posting.key: "a área, segundo a IA, é segurança"}
+    assert (report.results, report.pending) == ([], 0)
+    assert store.items("pipeline") == {}

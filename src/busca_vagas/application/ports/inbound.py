@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
-from busca_vagas.domain.models import ScoredPosting
+from busca_vagas.domain.models import Posting, ScoredPosting
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -29,6 +29,14 @@ class Issue:
         return f"{self.subject}: {self.message}"
 
 
+@dataclass(frozen=True)
+class Discarded:
+    """Vaga que passou no filtro, mas não na área informada pela IA."""
+
+    posting: Posting
+    reason: str
+
+
 @dataclass(kw_only=True)
 class SearchReport:
     generated_at: datetime
@@ -41,6 +49,7 @@ class SearchReport:
     new_issues: list[Issue] | None = None
     pending: int = 0  # vagas novas que ficaram no pipeline para a próxima execução
     resolved: list[str] = field(default_factory=list)  # subjects que voltaram a funcionar
+    discarded: list[Discarded] = field(default_factory=list)  # reprovadas depois da avaliação da IA
 
     @property
     def new_results(self) -> list[ScoredPosting]:

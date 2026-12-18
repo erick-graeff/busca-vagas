@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from busca_vagas.domain.areas import JobArea
 from busca_vagas.domain.models import Level
 
 SCHEMA_FILE = "config.schema.json"
@@ -169,6 +170,12 @@ class MatchConfig(_Open):
         "ele é enviado para a IA."
     )
     prompt: Path | None = Field(None, description="Prompt próprio. Vazio = prompt padrão do pacote.")
+    areas: list[JobArea] = Field(
+        [],
+        description="Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, "
+        "e as de outra área são descartadas com o motivo. Vazio = todas. Um prompt próprio precisa "
+        "pedir o campo 'area'.",
+    )
 
 
 class CvConfig(_Strict):

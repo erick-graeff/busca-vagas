@@ -220,7 +220,8 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
     return (
         code,
         f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos"
-        + (f", {report.pending} na fila" if report.pending else ""),
+        + (f", {report.pending} na fila" if report.pending else "")
+        + (f", {len(report.discarded)} descartadas pela área" if report.discarded else ""),
     )
 
 
