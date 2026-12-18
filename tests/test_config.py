@@ -83,7 +83,7 @@ def test_failure_alert_skips_notion(tmp_path, monkeypatch):
         sources=[{"type": "lever", "company": "x", "profile": "a"}],
         notifiers=[
             {"type": "telegram"},
-            {"type": "notion", "token": "ntn_x", "jobs_database_id": "43681a2a6fdc8184b255e773394a9cac"},
+            {"type": "notion", "token": "ntn_x", "jobs_database_id": "11111111222233334444555555555555"},
         ],
     )
     config = load_config(cfg)
@@ -113,7 +113,7 @@ def test_notion_source_uses_the_notifier_base(tmp_path):
     source = {"type": "notion", "profile": "a"}
     with pytest.raises(ConfigError, match="exige um notificador 'notion'"):
         build_search(load_config(write(tmp_path, sources=[source])))
-    notion = {"type": "notion", "token": "ntn_x", "jobs_database_id": "43681a2a6fdc8184b255e773394a9cac"}
+    notion = {"type": "notion", "token": "ntn_x", "jobs_database_id": "11111111222233334444555555555555"}
     service = build_search(load_config(write(tmp_path, sources=[source], notifiers=[notion])))
     assert [s.source.name for s in service._sources] == ["notion:triagem"]
 

@@ -13,7 +13,7 @@ from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.sources import SourceError
 from busca_vagas.domain.models import MatchResult, ScoredPosting
 
-DS = "43681a2a-6fdc-8130-b968-000b302cfa1e"
+DS = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 TYPES = {
     "Empresa": "title",
     "Vaga": "rich_text",

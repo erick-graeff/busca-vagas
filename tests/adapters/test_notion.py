@@ -20,8 +20,8 @@ from busca_vagas.domain.skills import SkillLabels
 from tests.conftest import make_posting
 
 TOKEN = "ntn_SEGREDO"
-DB = "43681a2a6fdc8184b255e773394a9cac"
-DS = "43681a2a-6fdc-8130-b968-000b302cfa1e"
+DB = "11111111222233334444555555555555"
+DS = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SCHEMA = {
     "Empresa": "title",
     "Vaga": "rich_text",
@@ -118,9 +118,9 @@ def report(results, new=None):
 
 
 def test_normalize_id_accepts_link_and_hyphens():
-    expected = "43681a2a-6fdc-8184-b255-e773394a9cac"
+    expected = "11111111-2222-3333-4444-555555555555"
     assert normalize_id(DB) == expected
-    assert normalize_id(f"https://app.notion.com/p/{DB}?v=43681a2a6fdc8142a3d6000c67985f70") == expected
+    assert normalize_id(f"https://app.notion.com/p/{DB}?v=99999999888877776666555555555555") == expected
     assert normalize_id(expected) == expected
     with pytest.raises(ValueError):
         normalize_id("abc")
