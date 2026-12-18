@@ -499,8 +499,8 @@ def _cv(args: argparse.Namespace) -> int:
             posting = find_posting(config, args.vaga)
             if posting is None:
                 print(
-                    f"erro: vaga '{args.vaga}' não encontrada no cache (use a chave ou URL que o "
-                    "`run` mostra, ou --file com a descrição)",
+                    f"erro: vaga '{args.vaga}' não encontrada no cache nem no Notion (use "
+                    "a chave ou URL que o `run` mostra, ou --file com a descrição)",
                     file=sys.stderr,
                 )
                 return EXIT_CONFIG_ERROR

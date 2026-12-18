@@ -144,11 +144,13 @@ class SourceConfig(_Open):
     linkedin_email: alertas de vaga do LinkedIn lidos do seu Gmail (antes: `busca-vagas gmail
     --login`); `since_days` (padrão 3, máx. 30), `timeout`. Os e-mails não trazem a descrição: use
     um perfil com `allow_missing_description`.
+    notion: as linhas com Status "Aguardando triagem" da base do notificador `notion`, que precisa
+    estar em `notifiers`. A descrição é o corpo da página. Sem opções próprias.
     """
 
     type: str = Field(
         description="Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', "
-        "'smartrecruiters', 'inhire', 'linkedin_email'."
+        "'smartrecruiters', 'inhire', 'linkedin_email', 'notion'."
     )
     profile: str = Field(description="Nome de um perfil definido em `profiles`.")
 

@@ -15,14 +15,14 @@ from busca_vagas.application.ports.descriptions import DescriptionFinder
 from busca_vagas.application.ports.inbound import Issue, SearchReport, SearchRequest
 from busca_vagas.application.ports.notifier import Notifier, NotifierError, is_critical
 from busca_vagas.application.ports.skills import SkillsBoard, SkillsBoardError
-from busca_vagas.application.ports.sources import JobSource, SourceError
+from busca_vagas.application.ports.sources import JobSource, SourceError, TriageSource
 from busca_vagas.application.ports.storage import KeyValueStore
 from busca_vagas.application.use_cases.alerts import AlertState
 from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, Stage
 from busca_vagas.application.use_cases.skills import SkillsCatalog
-from busca_vagas.domain.filtering import passes_profile, rank, same_job_key, score
+from busca_vagas.domain.filtering import passes_profile, rank, rejection, same_job_key, score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
 
@@ -37,6 +37,14 @@ class SourceSpec:
     source: JobSource
     profile: SearchProfile
     discovered: bool = False  # veio do `discover`: uma falha isolada não vira aviso
+
+
+@dataclass(frozen=True)
+class TriageSpec(SourceSpec):
+    """Vagas que a pessoa pediu para avaliar: valem mais que as de outra fonte, entram mesmo se já
+    foram vistas, e as reprovadas são devolvidas com o motivo."""
+
+    source: TriageSource
 
 
 class SearchJobsService:
@@ -87,6 +95,7 @@ class SearchJobsService:
 
         # [1] fetch e [2] dedupe por Posting.key (a primeira fonte que trouxer a vaga vence)
         candidates: dict[str, tuple[Posting, SearchProfile]] = {}
+        triage: dict[str, TriageSource] = {}  # vagas que esperam uma resposta
         total = 0
         discovered_failures: list[str] = []
         for spec, postings in zip(self._sources, self._fetch_all(), strict=True):
@@ -98,7 +107,11 @@ class SearchJobsService:
                 postings = postings.postings
             total += len(postings)
             for p in postings:
-                candidates.setdefault(p.key, (p, spec.profile))
+                if isinstance(spec, TriageSpec):
+                    triage[p.key] = spec.source
+                    candidates[p.key] = (p, spec.profile)
+                else:
+                    candidates.setdefault(p.key, (p, spec.profile))
 
         discovered = sum(s.discovered for s in self._sources)
         if discovered_failures and len(discovered_failures) * 2 > discovered:  # não é caso isolado
@@ -123,7 +136,11 @@ class SearchJobsService:
                 results.append(scored)
 
         # [5] novas?
-        new = [r for r in results if not self._store.has(SEEN_NAMESPACE, r.posting.key)]
+        new = [
+            r
+            for r in results
+            if r.posting.key in triage or not self._store.has(SEEN_NAMESPACE, r.posting.key)
+        ]
         known = [] if request.new_only else [r for r in results if r not in new]
 
         if not request.notify:  # só consulta: [6] match na hora, sem tocar no pipeline
@@ -143,6 +160,9 @@ class SearchJobsService:
                 for r in new:
                     if r.posting.key not in pipeline:
                         pipeline.add(r, self._first_stage(r))
+            selected = {r.posting.key for r in results}
+            rejected = {k: s for k, s in triage.items() if k not in selected and k not in pipeline}
+            errors += self._reject(rejected, candidates, now)
             # [6] cada etapa processa as vagas que estão nela, inclusive as de execuções anteriores
             errors += self._find_descriptions(pipeline, now)
             if request.match:
@@ -164,6 +184,26 @@ class SearchJobsService:
         if not r.title_only:
             return Stage.MATCH
         return Stage.DESCRIPTION if self._finder else Stage.NOTIFY
+
+    def _reject(
+        self,
+        rejected: dict[str, TriageSource],
+        candidates: dict[str, tuple[Posting, SearchProfile]],
+        now: datetime,
+    ) -> list[Issue]:
+        """Devolve à fonte de triagem as vagas que o filtro reprovou."""
+        by_source: dict[str, tuple[TriageSource, dict[str, str]]] = {}
+        for key, source in rejected.items():
+            posting, profile = candidates[key]
+            reasons = by_source.setdefault(source.name, (source, {}))[1]
+            reasons[key] = rejection(posting, profile, self._rules, now)
+        errors = []
+        for source, reasons in by_source.values():
+            try:
+                source.reject(reasons)
+            except SourceError as e:  # a linha continua esperando: tenta de novo na próxima
+                errors.append(Issue(f"{source.name}: vagas reprovadas", str(e)))
+        return errors
 
     def _out_of_time(self) -> bool:
         return self._monotonic() >= self._deadline

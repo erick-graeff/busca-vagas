@@ -277,7 +277,7 @@ SKILLS_SCHEMA = {
 class FakeSkills(NotionClient):
     def __init__(self, pages, schema=None):
         super().__init__(TOKEN, data_source_id=DS)
-        self._schema = schema or SKILLS_SCHEMA
+        self._props = {k: {"type": t} for k, t in (schema or SKILLS_SCHEMA).items()}
         self._rows, self.created, self.updated = pages, [], []
 
     def pages(self):

@@ -37,6 +37,7 @@ Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga
 - A vaga só vira vista (`seen`) e sai do pipeline quando **todos** os notificadores a receberam; `delivered` guarda quem já recebeu, para não repetir.
 - Falhas não fatais viram `Issue` no relatório (saída 2), não exceções. `Issue.subject` precisa ser estável entre execuções: é por ele que o alerta sai uma vez só e que se detecta o "voltou a funcionar".
 - Cota da IA esgotada (`LLMError.retry_after`) pausa a avaliação até o horário informado e não conta como falha da vaga.
+- A fonte `notion` (`TriageSpec`) lê linhas "Aguardando triagem": elas ignoram as vistas e o cache, e toda linha lida precisa de resposta. As aprovadas são respondidas pelo notificador e as reprovadas por `reject`, com o motivo de `filtering.rejection`.
 - Cada porta tem sua exceção (`SourceError`, `LLMError`, `NotifierError`, `PublishError`, `SkillsBoardError`); os adapters traduzem os erros de rede para ela, sem expor tokens nas mensagens.
 
 ### Dados
@@ -45,7 +46,7 @@ Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga
 
 - `Posting.key` (`fonte:empresa:id`) é a identidade da vaga em todo lugar, inclusive na coluna "ID da vaga" do Notion. Mudar sua formação faz vagas antigas voltarem como novas.
 - A chave do cache de match é o hash de modelo + prompt completo: alterar `prompts/match.md` ou o currículo invalida as avaliações salvas.
-- Em `skills`, `known`, `known_source` e `notes` são da pessoa e sobrevivem ao recálculo; `category` e `area` também, e a IA só preenche o que está vazio no Notion. No Notion, o notificador nunca altera linhas existentes.
+- Em `skills`, `known`, `known_source` e `notes` são da pessoa e sobrevivem ao recálculo; `category` e `area` também, e a IA só preenche o que está vazio no Notion. No Notion, o notificador nunca altera linhas existentes, a não ser as com Status "Aguardando triagem".
 
 ### Currículo (`cv`)
 

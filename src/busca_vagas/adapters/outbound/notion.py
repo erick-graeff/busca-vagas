@@ -12,8 +12,9 @@ Colunas usadas (as que não existirem na base são ignoradas):
   Empresa (título), Vaga, Link, Fonte, Modalidade, Local, Nota IA, Motivo da nota,
   Publicada em, Tipo de candidatura, ID da vaga, Status (sempre "Nova" ao criar), CV adaptado.
 
-Linhas que já existem (mesmo "ID da vaga") nunca são alteradas pelo notificador: o Status e o
-resto ficam com você. Só o comando `cv --notion` mexe numa linha existente, e só no anexo.
+Linhas que já existem (mesmo "ID da vaga") não são alteradas pelo notificador: o Status e o resto
+ficam com você. A exceção são as linhas com Status "Aguardando triagem" (veja sources/notion.py):
+elas passam a "Nova", com a nota. O comando `cv --notion` só mexe no anexo.
 """
 
 import mimetypes
@@ -21,6 +22,8 @@ import os
 import re
 import time
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +59,9 @@ COL_ID = "ID da vaga"
 COL_STATUS = "Status"
 COL_RESUME = "CV adaptado"
 NEW_STATUS = "Nova"
+TRIAGE_STATUS = "Aguardando triagem"
+REJECTED_STATUS = "Descartada"
+EN_PREFIX = "[EN] "
 
 SOURCE_NAMES = {
     "gupy": "Gupy",
@@ -69,6 +75,8 @@ SOURCE_NAMES = {
 APPLY_TYPES = {"gupy": "Gupy", "linkedin": ""}  # do LinkedIn, o e-mail não diz com segurança
 NO_DESCRIPTION = "Sem nota: o alerta não traz a descrição da vaga."
 WORKPLACE_NAMES = {"remote": "Remoto", "hybrid": "Híbrido", "onsite": "Presencial"}
+_LINKEDIN_ID = re.compile(r"linkedin\.com/\S*?(?:/view/(?:[^/?\s]*-)?|currentJobId=)(\d{6,})")
+_LIST_ITEMS = {"bulleted_list_item", "numbered_list_item", "to_do"}
 _UUID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -107,7 +115,7 @@ class NotionClient:
         self.delay = delay
         self._http = session or requests
         self._last = 0.0
-        self._schema: dict[str, str] | None = None
+        self._props: dict[str, dict] | None = None
 
     @classmethod
     def from_options(cls, options: Mapping[str, Any]) -> "NotionClient":
@@ -172,35 +180,59 @@ class NotionClient:
 
     def schema(self) -> dict[str, str]:
         """Nome da coluna -> tipo (title, rich_text, select, status, files...)."""
-        if self._schema is None:
-            props = self._request("GET", f"/data_sources/{self.data_source_id}").get("properties") or {}
-            self._schema = {name: p.get("type", "") for name, p in props.items()}
-        return self._schema
+        return {name: p.get("type", "") for name, p in self._properties().items()}
 
-    def find_pages(self, column: str, value: str) -> list[dict]:
+    def options(self, column: str) -> set[str]:
+        """As opções de uma coluna de seleção ou de status."""
+        prop = self._properties().get(column) or {}
+        return {o["name"] for o in (prop.get(prop.get("type", "")) or {}).get("options") or []}
+
+    def _properties(self) -> dict[str, dict]:
+        if self._props is None:
+            data = self._request("GET", f"/data_sources/{self.data_source_id}")
+            self._props = data.get("properties") or {}
+        return self._props
+
+    def find_pages(self, column: str, value: str, condition: str = "equals") -> list[dict]:
         kind = self.schema().get(column)
         if kind not in ("rich_text", "title", "url"):
             raise NotionError(f"a base do Notion não tem a coluna de texto '{column}'")
-        body = {"filter": {"property": column, kind: {"equals": value}}, "page_size": 10}
+        body = {"filter": {"property": column, kind: {condition: value}}, "page_size": 10}
         return self._request("POST", f"/data_sources/{self.data_source_id}/query", json=body).get(
             "results", []
         )
 
-    def existing_values(self, column: str) -> set[str]:
-        """Todos os valores de uma coluna de texto (para saber o que já está na base)."""
-        texts = (plain_text((p.get("properties") or {}).get(column) or {}) for p in self.pages())
-        return {t for t in texts if t}
-
-    def pages(self) -> list[dict]:
-        """Todas as linhas da base."""
+    def pages(self, filter_: dict | None = None) -> list[dict]:
+        """Todas as linhas da base (ou só as do filtro)."""
         found: list[dict] = []
-        body: dict[str, Any] = {"page_size": 100}
+        body: dict[str, Any] = {"page_size": 100} | ({"filter": filter_} if filter_ else {})
         while True:
             data = self._request("POST", f"/data_sources/{self.data_source_id}/query", json=body)
             found += data.get("results", [])
             if not data.get("has_more"):
                 return found
             body["start_cursor"] = data.get("next_cursor")
+
+    def page_text(self, block_id: str) -> str:
+        """O corpo da página em texto simples, uma linha por bloco."""
+        lines: list[str] = []
+        cursor = ""
+        while True:
+            path = f"/blocks/{block_id}/children?page_size=100"
+            data = self._request("GET", path + (f"&start_cursor={cursor}" if cursor else ""))
+            for block in data.get("results", []):
+                kind = block.get("type", "")
+                if kind in ("child_page", "child_database"):
+                    continue
+                content = block.get(kind) or {}
+                parts = [_plain(content.get("rich_text")), *(_plain(c) for c in content.get("cells") or [])]
+                if text := " | ".join(p for p in parts if p):
+                    lines.append(f"- {text}" if kind in _LIST_ITEMS else text)
+                if block.get("has_children") and (inner := self.page_text(block["id"])):
+                    lines.append(inner)
+            if not data.get("has_more"):
+                return "\n".join(lines).strip()
+            cursor = data["next_cursor"]
 
     def relation_ids(self, page: dict, column: str) -> set[str]:
         """Páginas ligadas por uma coluna de relação (a consulta da base só traz as 25 primeiras)."""
@@ -240,10 +272,14 @@ class NotionClient:
         return upload["id"]
 
 
+def _plain(parts: Sequence[Mapping[str, Any]] | None) -> str:
+    return "".join(part.get("plain_text", "") for part in parts or [])
+
+
 def plain_text(prop: Mapping[str, Any]) -> str:
     kind = prop.get("type")
     if kind in ("title", "rich_text"):
-        return "".join(part.get("plain_text", "") for part in prop.get(kind) or [])
+        return _plain(prop.get(kind))
     if kind == "url":
         return prop.get("url") or ""
     return ""
@@ -285,7 +321,7 @@ def posting_values(result: ScoredPosting) -> dict[str, Any]:
     ai = result.match if result.match and result.match.ok else None
     return {
         COL_COMPANY: p.company or "?",
-        COL_TITLE: f"[EN] {p.title}" if guess_language(p.searchable_text) == "en" else p.title,
+        COL_TITLE: f"{EN_PREFIX}{p.title}" if guess_language(p.searchable_text) == "en" else p.title,
         COL_LINK: p.url,
         COL_SOURCE: SOURCE_NAMES.get(p.source, p.source),
         COL_WORKPLACE: WORKPLACE_NAMES.get(p.workplace_type, ""),
@@ -308,6 +344,54 @@ def to_properties(values: Mapping[str, Any], schema: Mapping[str, str]) -> dict[
         if converted is not None:
             properties[column] = converted
     return properties
+
+
+def posting_from_row(page: Mapping[str, Any]) -> Posting:
+    """O caminho inverso de `posting_values`, para as linhas escritas à mão ou por outro programa.
+    A descrição fica no corpo da página e não vem aqui.
+
+    Um "ID da vaga" bem formado é mantido como está; sem ele, a identidade sai da Fonte e do Link."""
+    props = page.get("properties") or {}
+
+    def text(column: str) -> str:
+        return plain_text(props.get(column) or {}).strip()
+
+    url, company = text(COL_LINK), text(COL_COMPANY)
+    source, _, rest = text(COL_ID).partition(":")
+    id_company, _, id_ = rest.rpartition(":")
+    if source and id_company and id_:
+        company = id_company
+    else:
+        name, linkedin = _select(props.get(COL_SOURCE)), _LINKEDIN_ID.search(url)
+        types = {n: t for t, n in SOURCE_NAMES.items()}
+        source = "linkedin" if linkedin else types.get(name, "notion")
+        id_ = linkedin.group(1) if linkedin else ""
+    workplace = {n: t for t, n in WORKPLACE_NAMES.items()}
+    published = ((props.get(COL_PUBLISHED) or {}).get("date") or {}).get("start")
+    return Posting(
+        source=source,
+        company=company,
+        title=text(COL_TITLE).removeprefix(EN_PREFIX),
+        url=url,
+        id=id_,
+        location=text(COL_LOCATION),
+        workplace_type=workplace.get(_select(props.get(COL_WORKPLACE)), ""),
+        published_at=datetime.fromisoformat(published).astimezone() if published else None,
+    )
+
+
+def find_row_posting(client: NotionClient, ref: str) -> Posting | None:
+    """A vaga de uma linha da base, com a descrição do corpo, pelo Link ou pelo "ID da vaga" (ou
+    parte dele). None se não achar; ValueError se o trecho for ambíguo."""
+    if ref.startswith("http"):
+        pages = client.find_pages(COL_LINK, ref)
+    else:
+        pages = client.find_pages(COL_ID, ref) or client.find_pages(COL_ID, ref, "contains")
+    if len({posting_from_row(p).key for p in pages}) > 1:
+        raise ValueError(f"'{ref}' corresponde a {len(pages)} linhas do Notion; use a chave completa")
+    if not pages:
+        return None
+    return replace(posting_from_row(pages[0]), description=client.page_text(pages[0]["id"]))
 
 
 # ------------------------------------------------------------------ notificador
@@ -343,20 +427,43 @@ class NotionNotifier:
             raise NotifierError(str(e)) from None
 
     def sync(self, results: Iterable[ScoredPosting]) -> list[str]:
-        """Cria as linhas que faltam. Devolve as chaves criadas."""
+        """Cria as linhas que faltam e responde às que aguardam triagem. Devolve as chaves criadas."""
         schema = self.client.schema()
         if schema.get(COL_ID) not in ("rich_text", "title", "url"):
             raise NotionError(f"a base do Notion precisa da coluna de texto '{COL_ID}'")
-        existing = self.client.existing_values(COL_ID)
+        existing: set[str] = set()
+        waiting: dict[str, list[dict]] = {}
+        for page in self.client.pages():
+            props = page.get("properties") or {}
+            existing.add(plain_text(props.get(COL_ID) or {}))
+            if _select(props.get(COL_STATUS)) == TRIAGE_STATUS:
+                waiting.setdefault(posting_from_row(page).key, []).append(page)
         created = []
         for result in results:
             key = result.posting.key
+            if key in waiting:
+                for page in waiting.pop(key):
+                    self.client.update_page(page["id"], self._triaged(page, result, schema))
+                existing.add(key)
+                continue
             if key in existing:
                 continue
             self.client.create_page(to_properties(posting_values(result), schema))
             existing.add(key)
             created.append(key)
         return created
+
+    @staticmethod
+    def _triaged(page: dict, result: ScoredPosting, schema: Mapping[str, str]) -> dict[str, dict]:
+        """A resposta da triagem; das outras colunas, só completa as vazias."""
+        answer = {COL_STATUS, COL_SCORE, COL_REASON, COL_ID, COL_TITLE}
+        props = page["properties"]
+        values = {
+            column: value
+            for column, value in posting_values(result).items()
+            if column in answer or not (props.get(column) or {}).get(schema.get(column, ""))
+        }
+        return to_properties(values, schema)
 
 
 # ------------------------------------------------------------------ currículo
@@ -521,7 +628,9 @@ class NotionSkillsBoard:
 
 
 def _select(prop: Mapping[str, Any] | None) -> str:
-    return (((prop or {}).get("select")) or {}).get("name") or ""
+    """O nome escolhido numa coluna de seleção ou de status."""
+    prop = prop or {}
+    return (prop.get("select") or prop.get("status") or {}).get("name") or ""
 
 
 def _relation(ids: Iterable[str]) -> dict:

@@ -157,8 +157,9 @@ vez com `"only_new": false`.
 ### Notion
 
 Cada vaga selecionada vira uma linha numa base (database) do Notion, onde você acompanha as
-candidaturas pelo `Status`. Linhas que já existem (mesmo `ID da vaga`) **nunca são alteradas**:
-o status e o resto ficam com você.
+candidaturas pelo `Status`. Linhas que já existem (mesmo `ID da vaga`) **não são alteradas**: o
+status e o resto ficam com você. A exceção são as que você põe em
+["Aguardando triagem"](#vagas-que-você-coloca-no-notion).
 
 1. Em [notion.so/my-integrations](https://www.notion.so/my-integrations), crie uma integração
    interna e copie o token (`ntn_...`).
@@ -194,6 +195,25 @@ Colunas que não existirem na base são ignoradas. Por padrão o Notion recebe *
 selecionadas que ainda não estão lá, não só as novas (`"only_new": true` muda isso): se ele
 ficar fora do ar, as vagas entram na execução seguinte, sem que o Telegram as reenvie. Por isso,
 para descartar uma vaga, mude o `Status` em vez de apagar a linha.
+
+#### Vagas que você coloca no Notion
+
+A fonte `notion` faz o caminho inverso: lê da base as linhas com `Status` "Aguardando triagem" e
+responde nelas mesmas. Serve para vagas de qualquer origem, preenchidas por você ou por um chat com
+acesso ao Notion.
+
+1. Crie a opção `Aguardando triagem` na coluna `Status`.
+2. Adicione a fonte na config (ela usa a base e o token do notificador `notion`):
+   ```json
+   "sources": [{"type": "notion", "profile": "pleno_ou_senior"}]
+   ```
+3. Preencha `Empresa`, `Vaga`, `Link` e, no **corpo da página**, a descrição completa. `Modalidade`,
+   `Local`, `Fonte` e `ID da vaga` ajudam; sem o ID, ele é criado a partir do link.
+
+No próximo `run --notify`, a linha vira `Nova`, com a nota da IA, ou `Descartada`, com o motivo do
+filtro em `Motivo da nota`. Uma linha incompleta continua esperando e gera um aviso. Para avaliar de
+novo uma vaga que já está na base (ex.: chegou sem descrição), cole o texto no corpo da página e volte
+o status para `Aguardando triagem`. O `cv` também lê a descrição do corpo da página.
 
 ### Mapa de habilidades
 
@@ -477,7 +497,8 @@ As dependências apontam sempre para dentro: `adapters → application → domai
  [2] dedupe         por Posting.key = "fonte:empresa:id"
  [3] perfil         país · remoto · senioridade
  [4] regras         título · stacks · palavra obrigatória · pontuação
- [5] novas?         --new-only: descarta as já vistas
+ [5] novas?         --new-only: descarta as já vistas. As da triagem do Notion sempre contam como
+                    novas; com --notify, as reprovadas em [3] e [4] voltam para lá com o motivo
  [6] descrição e    --match: prompt + currículo → LLMClient → JSON (com cache); com --notify, cada
      match IA       vaga tem a etapa gravada em data/pipeline.json
  [7] notify         --notify: cada notificador recebe as vagas que ainda não recebeu + falhas novas

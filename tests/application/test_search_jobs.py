@@ -1,10 +1,12 @@
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
 
 from busca_vagas.application.ports.inbound import SearchRequest
+from busca_vagas.application.ports.sources import SourceError
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
-from busca_vagas.application.use_cases.search_jobs import SearchJobsService, SourceSpec
+from busca_vagas.application.use_cases.search_jobs import SearchJobsService, SourceSpec, TriageSpec
 from busca_vagas.domain.models import Level
 from busca_vagas.domain.rules import SearchProfile
 from tests.application.fakes import FakeLLM, FakeNotifier, FakeSource, InMemoryStore
@@ -407,3 +409,64 @@ def test_each_problem_of_a_source_is_its_own_issue(rules):
         ("prazo", "vence amanhã"),
     ]
     assert len(report.results) == 1
+
+
+class FakeTriage(FakeSource):
+    def __init__(self, postings, fail_reject=False):
+        super().__init__(postings, name="notion:triagem")
+        self.rejected = {}
+        self._fail_reject = fail_reject
+
+    def reject(self, reasons):
+        if self._fail_reject:
+            raise SourceError("fora do ar")
+        self.rejected |= reasons
+
+
+def test_triage_rejections_go_back_with_the_reason(rules):
+    triage = FakeTriage(
+        [
+            make_posting(id="ok"),
+            make_posting(id="java", title="Senior Java Developer", description="Java"),
+            make_posting(id="hibrida", workplace_type="hybrid"),
+            make_posting(id="sem-python", title="Senior Developer", description="Ruby"),
+        ]
+    )
+    svc = service(rules, sources=[TriageSpec(triage, replace(PROFILE, remote_only=True))])
+    svc.run(SearchRequest())
+    assert triage.rejected == {}  # sem --notify é só consulta
+    report = svc.run(SearchRequest(notify=True))
+    assert [r.posting.id for r in report.results] == ["ok"]
+    assert triage.rejected == {
+        "fake:acme:java": "o título cita 'Java'",
+        "fake:acme:hibrida": "não é remota",
+        "fake:acme:sem-python": "o texto não cita Python",
+    }
+
+
+def test_triage_posting_already_seen_is_evaluated_again(rules):
+    """Ex.: chegou antes só com o título, e a pessoa colou a descrição na linha."""
+    store = InMemoryStore()
+    store.set("seen", "fake:acme:1", {"first_seen": "2026-11-01T08:00:00"})
+    sources = [
+        SourceSpec(FakeSource([make_posting(description="")]), PROFILE),
+        TriageSpec(FakeTriage([make_posting(description="Python colado")]), PROFILE),
+    ]
+    report = service(rules, sources=sources, store=store).run(SearchRequest(new_only=True, notify=True))
+    assert [r.posting.description for r in report.results] == ["Python colado"]
+
+
+def test_failed_rejection_is_a_warning(rules):
+    triage = FakeTriage([make_posting(workplace_type="hybrid")], fail_reject=True)
+    svc = service(rules, sources=[TriageSpec(triage, replace(PROFILE, remote_only=True))])
+    report = svc.run(SearchRequest(notify=True))
+    assert [str(e) for e in report.errors] == ["notion:triagem: vagas reprovadas: fora do ar"]
+
+
+def test_triage_waiting_for_the_ai_is_not_rejected_or_duplicated(rules):
+    store, triage = InMemoryStore(), FakeTriage([make_posting()])
+    request = SearchRequest(match=True, new_only=True, notify=True)
+    for _ in range(2):
+        svc = service(rules, sources=[TriageSpec(triage, PROFILE)], store=store, llm=FakeLLM(fail=True))
+        assert svc.run(request).pending == 1
+    assert triage.rejected == {}

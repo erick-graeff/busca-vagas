@@ -15,32 +15,58 @@ _NOT_REMOTE = {"hybrid", "onsite", "on-site"}
 def passes_profile(
     posting: Posting, profile: SearchProfile, rules: FilterRules, now: datetime | None = None
 ) -> bool:
-    """Idade, país, modalidade, região (vagas em inglês) e senioridade. Campos desconhecidos
-    (vazios) não reprovam, menos na regra de região: uma vaga em inglês sem país precisa ser remota."""
+    return not profile_rejection(posting, profile, rules, now)
+
+
+def profile_rejection(
+    posting: Posting, profile: SearchProfile, rules: FilterRules, now: datetime | None = None
+) -> str:
+    """Por que o perfil reprova a vaga ('' = passa): idade, país, modalidade, região (vagas em
+    inglês) e senioridade. Campos desconhecidos (vazios) não reprovam, menos na regra de região:
+    uma vaga em inglês sem país precisa ser remota."""
     if profile.max_age_days is not None and posting.published_at and now:
         if _aware(now) - _aware(posting.published_at) > timedelta(days=profile.max_age_days):
-            return False
+            return f"publicada há mais de {profile.max_age_days} dias"
     if profile.countries and posting.country and posting.country.upper() not in profile.countries:
-        return False
+        return f"país fora do perfil ({posting.country})"
     if profile.remote_only and posting.workplace_type.lower() in _NOT_REMOTE:
-        return False
+        return "não é remota"
     if profile.english_needs_latam_or_remote and guess_language(posting.searchable_text) == "en":
         if not can_apply(posting):
-            return False
+            return "vaga em inglês sem sinal de que contrata no Brasil"
     levels = detect_levels(posting.title, rules.level_patterns)
     if not levels:
-        return profile.accept_unspecified_level
-    return bool(levels & profile.levels)
+        return "" if profile.accept_unspecified_level else "o título não diz a senioridade"
+    if levels & profile.levels:
+        return ""
+    return f"senioridade fora do perfil ({', '.join(sorted(levels))})"
 
 
 def title_passes(title: str, rules: FilterRules) -> bool:
-    """Regras que só olham o título: inclusão, exclusão e stacks indesejadas."""
+    return not title_rejection(title, rules)
+
+
+def title_rejection(title: str, rules: FilterRules) -> str:
+    """Por que o título reprova a vaga ('' = passa): inclusão, exclusão e stacks indesejadas."""
     if rules.title_include and not rules.title_include.search(title):
-        return False
-    if rules.title_exclude and rules.title_exclude.search(title):
-        return False
+        return "o título não parece de desenvolvimento"
+    if rules.title_exclude and (found := rules.title_exclude.search(title)):
+        return f"o título cita '{found.group().strip()}'"
     required_in_title = any(kw.pattern.search(title) for kw in rules.required)
-    return not (rules.stack_exclude and rules.stack_exclude.search(title) and not required_in_title)
+    if rules.stack_exclude and (found := rules.stack_exclude.search(title)) and not required_in_title:
+        return f"o título cita '{found.group().strip()}'"
+    return ""
+
+
+def rejection(
+    posting: Posting, profile: SearchProfile, rules: FilterRules, now: datetime | None = None
+) -> str:
+    """Por que a vaga não é selecionada, para mostrar à pessoa ('' = é selecionada)."""
+    if reason := profile_rejection(posting, profile, rules, now) or title_rejection(posting.title, rules):
+        return reason
+    if score(posting, rules, profile.allow_missing_description) is None:
+        return f"o texto não cita {' nem '.join(kw.name for kw in rules.required)}"
+    return ""
 
 
 def plain(text: str) -> str:

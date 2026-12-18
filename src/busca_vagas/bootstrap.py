@@ -14,13 +14,20 @@ from busca_vagas.adapters.outbound.llm import LLM_BACKENDS
 from busca_vagas.adapters.outbound.notifiers import NOTIFIER_TYPES
 from busca_vagas.adapters.outbound.notifiers.console import ConsoleNotifier
 from busca_vagas.adapters.outbound.notifiers.json_file import JsonFileNotifier
-from busca_vagas.adapters.outbound.notion import NotionClient, NotionResumePublisher, NotionSkillsBoard
+from busca_vagas.adapters.outbound.notion import (
+    NotionClient,
+    NotionError,
+    NotionResumePublisher,
+    NotionSkillsBoard,
+    find_row_posting,
+)
 from busca_vagas.adapters.outbound.resume.html_pdf import HtmlPdfRenderer
 from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
 from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
 from busca_vagas.adapters.outbound.sources.finder import CompanyPageFinder
 from busca_vagas.adapters.outbound.sources.linkedin_email import LinkedInEmailSource
+from busca_vagas.adapters.outbound.sources.notion import NotionTriageSource
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
 from busca_vagas.application.ports.notifier import Notifier, sends_alerts
 from busca_vagas.application.use_cases.alerts import AlertFailure
@@ -28,7 +35,12 @@ from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.discover import COMPANIES_TABLE, DiscoverCompanies, is_relevant
 from busca_vagas.application.use_cases.match_jobs import MatchJobs
 from busca_vagas.application.use_cases.pipeline import Pipeline
-from busca_vagas.application.use_cases.search_jobs import SEEN_NAMESPACE, SearchJobsService, SourceSpec
+from busca_vagas.application.use_cases.search_jobs import (
+    SEEN_NAMESPACE,
+    SearchJobsService,
+    SourceSpec,
+    TriageSpec,
+)
 from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.application.use_cases.tailor_resume import TailorResume
 from busca_vagas.config.loader import ConfigError, to_profile, to_rules, to_skill_settings
@@ -80,13 +92,19 @@ def build_search(
     sources = []
     for src in config.sources:
         factory = _registered(SOURCE_TYPES, "tipo de fonte", src.type)
+        triage = src.type == NotionTriageSource.type
+        board = _notion_options(config) if triage else {}
+        if board is None:  # é ele que grava a resposta na linha
+            raise ConfigError("a fonte 'notion' exige um notificador 'notion' em 'notifiers'")
         try:
-            source = factory({**src.options, "data_dir": config.data_dir})
+            source = factory({**board, **src.options, "data_dir": config.data_dir})
         except ValueError as e:
             raise ConfigError(str(e)) from e
-        sources.append(
-            SourceSpec(CachedSource(source, store, refresh=refresh), to_profile(config.profiles[src.profile]))
-        )
+        profile = to_profile(config.profiles[src.profile])
+        if triage:  # sem cache: ele traria de volta linhas já respondidas
+            sources.append(TriageSpec(source, profile))
+        else:
+            sources.append(SourceSpec(CachedSource(source, store, refresh=refresh), profile))
 
     sources += _discovered_sources(config, store, refresh, {s.source.name for s in sources})
 
@@ -294,6 +312,21 @@ def _notion_publisher(config: AppConfig) -> NotionResumePublisher:
 
 
 def find_posting(config: AppConfig, ref: str):
+    """Vaga do cache das fontes ou, se não estiver lá com a descrição, da linha dela no Notion."""
+    cached = _cached_posting(config, ref)
+    options = _notion_options(config)
+    if options is None or (cached and cached.description):
+        return cached
+    try:
+        row = find_row_posting(NotionClient.from_options(options), cached.key if cached else ref)
+    except NotionError as e:
+        if cached:
+            return cached
+        raise ConfigError(f"a vaga não está no cache, e a busca no Notion falhou: {e}") from e
+    return row if row and (row.description or not cached) else cached
+
+
+def _cached_posting(config: AppConfig, ref: str):
     """Vaga do cache das fontes por chave (fonte:empresa:id), URL ou id. None se não achar;
     ValueError se o trecho for ambíguo."""
     postings = cached_postings(JsonStore(config.data_dir))

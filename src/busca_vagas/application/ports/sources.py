@@ -34,3 +34,12 @@ class JobSource(Protocol):
     def fetch(self) -> list[Posting]:
         """Retorna as vagas abertas. Levanta SourceError em caso de falha."""
         ...
+
+
+class TriageSource(JobSource, Protocol):
+    """Fonte em que a pessoa deixa vagas para o busca-vagas avaliar (ex.: linhas "Aguardando
+    triagem" no Notion). As aprovadas voltam para ela pelo notificador; as reprovadas, por aqui."""
+
+    def reject(self, reasons: Mapping[str, str]) -> None:
+        """Posting.key -> por que o filtro reprovou. Levanta SourceError em caso de falha."""
+        ...
