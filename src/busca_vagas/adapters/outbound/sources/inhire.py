@@ -2,12 +2,12 @@
 
 A listagem (`job-posts/public/pages`, com a empresa no cabeçalho X-Tenant) traz título,
 local e modalidade; a descrição vem de uma segunda requisição por vaga. `max_details`
-limita quantas descrições são buscadas por execução.
+limita quantas descrições são buscadas por execução, e `wanted` escolhe de quais vagas.
 """
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import quote
 
@@ -31,12 +31,18 @@ class InhireSource:
     type = "inhire"
 
     def __init__(
-        self, company: str, max_details: int = DEFAULT_MAX_DETAILS, timeout: float = 30, delay: float = 0.25
+        self,
+        company: str,
+        max_details: int = DEFAULT_MAX_DETAILS,
+        timeout: float = 30,
+        delay: float = 0.25,
+        wanted: Callable[[Posting], bool] | None = None,  # as outras vagas ficam de fora
     ):
         self.company = company
         self.max_details = max_details
         self.timeout = timeout
         self.throttle = Throttle(delay)
+        self.wanted = wanted
 
     @classmethod
     def from_options(cls, options: Mapping[str, Any]) -> "InhireSource":
@@ -65,6 +71,8 @@ class InhireSource:
         if not isinstance(rows, list):
             raise SourceError(f"resposta inesperada da InHire ({self.name}): sem a lista 'jobsPage'")
         rows = [r for r in rows if r.get("status") == "published" and r.get("jobId")]
+        if self.wanted:
+            rows = [r for r in rows if self.wanted(self.parse(r))]
         postings = []
         for i, row in enumerate(rows):
             detail = None

@@ -26,6 +26,7 @@ from busca_vagas.adapters.outbound.sources import SOURCE_TYPES
 from busca_vagas.adapters.outbound.sources.cached import CachedSource, cached_postings
 from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
 from busca_vagas.adapters.outbound.sources.finder import CompanyPageFinder
+from busca_vagas.adapters.outbound.sources.inhire import InhireSource
 from busca_vagas.adapters.outbound.sources.linkedin_email import LinkedInEmailSource
 from busca_vagas.adapters.outbound.sources.notion import NotionTriageSource
 from busca_vagas.adapters.outbound.storage.json_store import JsonStore
@@ -45,6 +46,7 @@ from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.application.use_cases.tailor_resume import TailorResume
 from busca_vagas.config.loader import ConfigError, to_profile, to_rules, to_skill_settings
 from busca_vagas.config.schema import AppConfig, MatchConfig
+from busca_vagas.domain.models import Posting
 
 
 def _registered(registry: dict, kind: str, type_: str):
@@ -169,19 +171,28 @@ def build_linkedin_email(config: AppConfig, since_days: int) -> LinkedInEmailSou
 def _discovered_sources(
     config: AppConfig, store: JsonStore, refresh: bool, configured: set[str]
 ) -> list[SourceSpec]:
-    """As empresas que o `discover` encontrou, menos as que já estão em `sources`."""
+    """As empresas que o `discover` encontrou e as de `discover.companies`, menos as que já estão em
+    `sources`."""
     cfg = config.discover
     if cfg is None:
         return []
     rules, profile = to_rules(config.filter, config.levels), to_profile(config.profiles[cfg.profile])
+
+    def wanted(posting: Posting) -> bool:
+        return is_relevant(posting, rules, profile)
+
+    found = [(r["platform"], r["company"]) for r in store.items(COMPANIES_TABLE).values()]
+    companies = [(p, c) for p, c in found if p in cfg.platforms]
+    companies += [(p, c) for p, names in cfg.companies.items() for c in names]
     specs = []
-    for row in store.items(COMPANIES_TABLE).values():
-        if row["platform"] not in cfg.platforms:
-            continue
-        source = SOURCE_TYPES[row["platform"]]({"company": row["company"], "timeout": cfg.timeout})
+    for platform, company in dict.fromkeys(companies):
+        if platform == InhireSource.type:  # a descrição é uma consulta por vaga: só das que interessam
+            source = InhireSource(company, timeout=cfg.timeout, wanted=wanted)
+        else:
+            source = SOURCE_TYPES[platform]({"company": company, "timeout": cfg.timeout})
         if source.name in configured:
             continue
-        relevant = FilteredSource(source, lambda p: is_relevant(p, rules, profile))
+        relevant = FilteredSource(source, wanted)
         cached = CachedSource(relevant, store, refresh, max_age=timedelta(hours=cfg.refresh_hours))
         specs.append(SourceSpec(cached, profile, discovered=True))
     return specs

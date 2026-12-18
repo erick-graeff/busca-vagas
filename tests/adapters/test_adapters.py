@@ -394,3 +394,20 @@ def test_opencode_reports_the_free_limit_and_when_it_resets():
     assert error(message="x", status=429, retryAfterMs=3933000).retry_after == 3933
     assert error(message="modelo não existe", status=404).retry_after is None
     assert OpencodeCLI._extract_error(json.dumps({"type": "text", "part": {"text": "oi"}})) is None
+
+
+def test_inhire_only_fetches_details_of_wanted_postings(monkeypatch):
+    from busca_vagas.adapters.outbound.sources import inhire
+
+    data = _fixture("inhire_dock.json")
+    calls = []
+
+    def fake_get_json(url, **kwargs):
+        calls.append(url)
+        return data["list"] if url == inhire.API_URL else data["detail"]
+
+    monkeypatch.setattr(inhire, "get_json", fake_get_json)
+    chosen = data["list"]["jobsPage"][0]["jobId"]
+    source = inhire.InhireSource("dock", delay=0, wanted=lambda p: p.id == chosen)
+    assert [p.id for p in source.fetch()] == [chosen]
+    assert len(calls) == 2  # a lista e uma descrição

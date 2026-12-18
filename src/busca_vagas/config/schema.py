@@ -7,7 +7,7 @@ e documentar a config.
 """
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -243,6 +243,14 @@ class DiscoverConfig(_Strict):
     profile: str = Field(description="Perfil usado para escolher as empresas e filtrar as vagas delas.")
     platforms: list[Literal["greenhouse", "lever", "ashby"]] = Field(
         ["greenhouse", "lever", "ashby"], min_length=1, description="Plataformas varridas."
+    )
+    companies: dict[
+        Literal["greenhouse", "lever", "ashby", "inhire"],
+        list[Annotated[str, Field(pattern=r"^[A-Za-z0-9][\w.-]*$")]],
+    ] = Field(
+        {},
+        description="Empresas a acompanhar mesmo sem a varredura, por plataforma, ex.: {'inhire': "
+        "['dock']}. É o caminho para a InHire, que não tem lista pública de empresas.",
     )
     delay: float = Field(
         0.15, ge=0.1, description="Intervalo mínimo (s) entre o início de duas consultas à mesma plataforma."

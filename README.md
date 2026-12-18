@@ -304,6 +304,14 @@ ou se outra está em andamento, então o cron pode tentar várias vezes no dia:
 No `run --refresh`, cada empresa encontrada é consultada no máximo a cada `refresh_hours`
 (padrão 6). Falhas isoladas delas não geram aviso; só quando mais da metade falha.
 
+Empresas fora das listas públicas entram em `companies`, sem varredura e com o mesmo ritmo. É o caso de
+todas as da InHire (o nome é o começo do endereço, `<empresa>.inhire.app`), em que só as vagas com
+título e perfil que interessam têm a descrição consultada:
+
+```json
+"discover": {"profile": "pleno_ou_senior", "companies": {"inhire": ["dock", "contabilizei"]}}
+```
+
 ### Vagas por e-mail (LinkedIn)
 
 A fonte `linkedin_email` lê os alertas de vaga que chegam no seu Gmail, com acesso **só de
