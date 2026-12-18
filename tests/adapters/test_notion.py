@@ -7,6 +7,7 @@ from busca_vagas.adapters.outbound.notion import (
     NotionClient,
     NotionNotifier,
     NotionResumePublisher,
+    NotionSkillsBoard,
     normalize_id,
     posting_values,
     to_properties,
@@ -15,11 +16,12 @@ from busca_vagas.application.ports.inbound import SearchReport
 from busca_vagas.application.ports.notifier import NotifierError
 from busca_vagas.application.ports.resume import PublishError
 from busca_vagas.domain.models import MatchResult, ScoredPosting
+from busca_vagas.domain.skills import SkillLabels
 from tests.conftest import make_posting
 
 TOKEN = "ntn_SEGREDO"
-DB = "43681a2a6fdc8184b255e773394a9cac"
-DS = "43681a2a-6fdc-8130-b968-000b302cfa1e"
+DB = "11111111222233334444555555555555"
+DS = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SCHEMA = {
     "Empresa": "title",
     "Vaga": "rich_text",
@@ -116,9 +118,9 @@ def report(results, new=None):
 
 
 def test_normalize_id_accepts_link_and_hyphens():
-    expected = "43681a2a-6fdc-8184-b255-e773394a9cac"
+    expected = "11111111-2222-3333-4444-555555555555"
     assert normalize_id(DB) == expected
-    assert normalize_id(f"https://app.notion.com/p/{DB}?v=43681a2a6fdc8142a3d6000c67985f70") == expected
+    assert normalize_id(f"https://app.notion.com/p/{DB}?v=99999999888877776666555555555555") == expected
     assert normalize_id(expected) == expected
     with pytest.raises(ValueError):
         normalize_id("abc")
@@ -255,3 +257,138 @@ def test_publisher_errors(tmp_path):
         NotionResumePublisher(client(FakeNotion(schema={"ID da vaga": "rich_text"}))).publish(
             scored().posting, pdf
         )
+
+
+# ------------------------------------------------------------------ habilidades
+
+SKILLS_SCHEMA = {
+    "Requirement": "title",
+    "My Proficiency": "select",
+    "Priority": "select",
+    "Count": "number",
+    "Vagas": "relation",
+    "Notes": "rich_text",
+    "Category": "select",
+    "Área": "select",
+    "Prioridade da área": "select",
+}
+
+
+class FakeSkills(NotionClient):
+    def __init__(self, pages, schema=None):
+        super().__init__(TOKEN, data_source_id=DS)
+        self._props = {k: {"type": t} for k, t in (schema or SKILLS_SCHEMA).items()}
+        self._rows, self.created, self.updated = pages, [], []
+
+    def pages(self):
+        return self._rows
+
+    def create_page(self, properties):
+        self.created.append(properties)
+
+    def update_page(self, page_id, properties):
+        self.updated.append((page_id, properties))
+
+
+def skill_page(id_, name, level=None, priority=None, count=None, jobs=()):
+    return {
+        "id": id_,
+        "properties": {
+            "Requirement": {"type": "title", "title": [{"plain_text": name}]},
+            "My Proficiency": {"type": "select", "select": {"name": level} if level else None},
+            "Priority": {"type": "select", "select": {"id": "x", "name": priority} if priority else None},
+            "Count": {"type": "number", "number": count},
+            "Vagas": {"type": "relation", "relation": [{"id": j} for j in jobs], "has_more": False},
+        },
+    }
+
+
+def skill_row(name, postings, priority="alta", listed=True):
+    row = {"slug": name.lower(), "name": name, "postings": postings, "priority": priority, "listed": listed}
+    return {**row, "category": "", "area": "", "area_priority": ""}
+
+
+def test_skills_board_reads_marks():
+    pages = [
+        skill_page("1", "Python", "Expert"),
+        skill_page("2", "Go", "Learning"),
+        skill_page("3", "SQL"),
+    ]
+    assert NotionSkillsBoard(FakeSkills(pages), FakeSkills([])).marks() == {"Python": True, "Go": False}
+
+
+def test_skills_board_push_only_writes_demand():
+    skills = FakeSkills(
+        [
+            skill_page("1", "Python", "Expert", "High", 1, ["p-a"]),  # já igual
+            skill_page("2", "SQL", "Learning", "Low", 9, ["manual"]),
+            skill_page("3", "Minha", "Expert"),  # só existe no Notion
+        ]
+    )
+    jobs = FakeSkills([{"id": f"p-{k}", "properties": row(k)} for k in "ab"])
+    board = NotionSkillsBoard(skills, jobs)
+    rows = [
+        skill_row("Python", ["a"]),
+        skill_row("SQL", ["a", "fora-do-notion"], "média"),
+        skill_row("AWS", ["a", "b"]),
+        skill_row("Rara", ["a"], "baixa", listed=False),
+    ]
+    dry = board.push(rows, dry_run=True)
+    assert (dry.created, dry.updated) == (["AWS"], ["SQL"]) and not skills.created and not skills.updated
+
+    board.push(rows)
+    assert skills.updated == [
+        (
+            "2",
+            {
+                "Priority": {"select": {"name": "Medium"}},
+                "Count": {"number": 2},
+                "Vagas": {"relation": [{"id": "manual"}, {"id": "p-a"}]},  # não solta a ligada à mão
+            },
+        )
+    ]
+    [created] = skills.created
+    assert created["Requirement"]["title"][0]["text"]["content"] == "AWS"
+    assert created["Vagas"] == {"relation": [{"id": "p-a"}, {"id": "p-b"}]}
+    assert "My Proficiency" not in created
+
+
+def test_skills_board_labels_fill_only_empty_cells():
+    def select(name):
+        return {"type": "select", "select": {"name": name}}
+
+    page = skill_page("1", "RAG", priority="High", count=0)
+    page["properties"] |= {"Category": select("Minha"), "Prioridade da área": select("Low")}
+    skills = FakeSkills([page])
+    board = NotionSkillsBoard(skills, FakeSkills([]))
+    assert board.labels() == {"RAG": SkillLabels("Minha", "")}
+    labels = {"category": "Domain Knowledge", "area": "IA/LLM", "area_priority": "alta"}
+    board.push([{**skill_row("RAG", []), **labels}, {**skill_row("MCP", []), **labels}])
+    high = {"select": {"name": "High"}}
+    area = {"select": {"name": "IA/LLM"}}
+    assert skills.updated == [("1", {"Prioridade da área": high, "Área": area})]
+    assert skills.created[0]["Category"] == {"select": {"name": "Domain Knowledge"}}
+    board.push([{**skill_row("RAG", []), **labels, "area": "Outros", "area_priority": ""}])
+    assert skills.updated[1][1]["Prioridade da área"] == {"select": None}
+
+
+def test_skills_board_relation_beyond_first_page():
+    class Http:
+        def request(self, method, url, **kw):
+            last = "start_cursor=c2" in url
+            data = {"results": [{"relation": {"id": "b" if last else "a"}}], "has_more": not last}
+            return Response(data={**data, "next_cursor": None if last else "c2"})
+
+    c = NotionClient(TOKEN, data_source_id=DS, session=Http(), delay=0)
+    page = {"id": "1", "properties": {"Vagas": {"id": "r", "relation": [], "has_more": True}}}
+    assert c.relation_ids(page, "Vagas") == {"a", "b"}
+
+
+def test_skills_board_requires_database_id():
+    with pytest.raises(ValueError, match="skills_database_id"):
+        NotionSkillsBoard.from_options({"token": TOKEN, "jobs_database_id": DB})
+
+
+def test_english_posting_is_tagged():
+    r = scored(title="Dev", description="We are looking for a developer with experience")
+    assert posting_values(r)["Vaga"] == "[EN] Dev"

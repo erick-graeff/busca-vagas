@@ -21,16 +21,6 @@ from busca_vagas.domain.rules import Keyword
 
 _FENCE = re.compile(r"```(?:markdown|md)?[ \t]*\n(.*?)\n```", re.S | re.I)
 _NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)*")
-_PT = re.compile(
-    r"\b(de|para|com|em|uma|não|você|experiência|conhecimento|vaga|requisitos|desenvolvimento|"
-    r"atuar|será|nosso|nossa|são|também)\b",
-    re.I,
-)
-_EN = re.compile(
-    r"\b(the|and|with|you|for|our|experience|knowledge|requirements|development|will|we|are|"
-    r"this|your|role)\b",
-    re.I,
-)
 
 
 @dataclass(kw_only=True)
@@ -44,11 +34,6 @@ class TailoredResume:
     @property
     def ok(self) -> bool:
         return bool(self.markdown) and not self.error and not self.problems
-
-
-def guess_language(text: str) -> str:
-    """'pt' ou 'en', pela contagem de palavras comuns de cada idioma."""
-    return "en" if len(_EN.findall(text)) > len(_PT.findall(text)) else "pt"
 
 
 def mask(text: str, terms: Mapping[str, str]) -> str:

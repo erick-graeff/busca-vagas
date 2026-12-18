@@ -131,6 +131,9 @@
       "max_results": 20
     }
   ],
+  "discover": {
+    "profile": "pleno_ou_senior"
+  },
   "skills": {
     "high": 40,
     "medium": 20,

@@ -5,7 +5,8 @@ O "banco" é um KeyValueStore com duas tabelas (namespaces), pensadas para uma f
 - "postings": uma linha por vaga notificada (dados da vaga, notas, avaliação e habilidades).
 - "skills": uma linha por habilidade, recalculada a partir de "postings" a cada vaga nova.
   `priority` vem da demanda nas vagas; `known` diz se você já domina a habilidade
-  (deduzido pela IA, até você marcar à mão: `known_source` = "voce").
+  (deduzido pela IA, até você marcar à mão: `known_source` = "voce"). `category` e `area` vêm do
+  quadro ou, se vazias lá, da IA.
 """
 
 from collections.abc import Callable, Iterable
@@ -13,16 +14,26 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from busca_vagas.application.ports.skills import SkillsBoard, SkillsSync
 from busca_vagas.application.ports.storage import KeyValueStore
+from busca_vagas.application.use_cases.classify_skills import SkillClassifier
 from busca_vagas.application.use_cases.match_jobs import MatchJobs, parse_skills
 from busca_vagas.domain.filtering import score
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules
-from busca_vagas.domain.skills import KnownSource, SkillSettings, aggregate, known_by_ai, skill_slug
+from busca_vagas.domain.skills import (
+    KnownSource,
+    SkillLabels,
+    SkillSettings,
+    aggregate,
+    area_priorities,
+    known_by_ai,
+    skill_slug,
+)
 
 POSTINGS_TABLE = "postings"
 SKILLS_TABLE = "skills"
-USER_FIELDS = ("known", "known_source", "notes")  # o que a pessoa edita: sobrevive ao recálculo
+USER_FIELDS = ("known", "known_source", "notes", "category", "area")  # sobrevivem ao recálculo
 
 
 class SkillsCatalog:
@@ -141,6 +152,62 @@ class SkillsCatalog:
         self._db.set(SKILLS_TABLE, slug, row)
         return row
 
+    def sync(
+        self,
+        board: SkillsBoard,
+        min_postings: int = 2,
+        *,
+        classifier: SkillClassifier | None = None,
+        dry_run: bool = False,
+    ) -> SkillsSync:
+        """Traz do quadro o que você marcou (vale mais que a IA e que a marca local) e manda a
+        demanda das habilidades pedidas em ao menos `min_postings` vagas. As que ainda não têm
+        categoria ou área passam pelo `classifier`; a simulação não gasta a IA."""
+        changed = {}
+        for name, known in board.marks().items():
+            row = self._db.get(SKILLS_TABLE, skill_slug(name))
+            if row is None:  # habilidade que só existe no quadro
+                continue
+            if row.get("known") is known and row.get("known_source") == KnownSource.USER:
+                continue
+            changed[row["name"]] = known
+            if not dry_run:
+                self.set_known(name, known)
+
+        rows = [{**r, "listed": len(r["postings"]) >= min_postings} for r in self.skills()]
+        on_board = {skill_slug(name): labels for name, labels in board.labels().items()}
+        for row in rows:
+            _fill(row, on_board.get(row["slug"], SkillLabels()), overwrite=True)
+        pending = [
+            r for r in rows if (r["listed"] or r["slug"] in on_board) and not (r["category"] and r["area"])
+        ]
+        classified, error = {}, ""
+        if classifier and pending and not dry_run:
+            found, error = classifier.classify([r["name"] for r in pending])
+            for row in pending:
+                if row["slug"] in found:
+                    _fill(row, found[row["slug"]])
+                    classified[row["name"]] = SkillLabels(row["category"], row["area"])
+        if not dry_run:
+            self._save_labels(rows)
+
+        postings = {k: parse_skills(p.get("skills")) for k, p in self.postings().items()}
+        priorities = area_priorities(postings, {r["slug"]: r["area"] for r in rows}, self._settings)
+        for row in rows:
+            row["area_priority"] = str(priorities.get(row["area"], ""))
+
+        result = board.push(rows, dry_run=dry_run)
+        result.marks, result.classified, result.classify_error = changed, classified, error
+        return result
+
+    def _save_labels(self, rows: Iterable[dict[str, Any]]) -> None:
+        with self._db.batch():
+            for row in rows:
+                saved = self._db.get(SKILLS_TABLE, row["slug"])
+                labels = {"category": row["category"], "area": row["area"]}
+                if any(saved.get(k, "") != v for k, v in labels.items()):
+                    self._db.set(SKILLS_TABLE, row["slug"], {**saved, **labels})
+
     def skills(self) -> list[dict[str, Any]]:
         rows = self._db.items(SKILLS_TABLE).values()
         return sorted(rows, key=lambda r: (-r["priority_score"], -len(r["postings"]), r["name"].lower()))
@@ -155,6 +222,12 @@ class SkillsCatalog:
             return kept
         source = KnownSource.AI.value if ai is not None else None
         return {**kept, "known": ai, "known_source": source}
+
+
+def _fill(row: dict[str, Any], labels: SkillLabels, *, overwrite: bool = False) -> None:
+    for field, value in (("category", labels.category), ("area", labels.area)):
+        current = row.get(field, "")
+        row[field] = value if value and (overwrite or not current) else current
 
 
 def _same(old: dict[str, Any], new: dict[str, Any]) -> bool:

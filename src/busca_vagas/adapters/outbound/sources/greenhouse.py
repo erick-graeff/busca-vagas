@@ -24,8 +24,9 @@ API_URL = "https://boards-api.greenhouse.io/v1/boards/{company}/jobs"
 class GreenhouseSource:
     type = "greenhouse"
 
-    def __init__(self, company: str, timeout: float = 30):
+    def __init__(self, company: str, timeout: float = 30, content: bool = True):
         self.company = company
+        self.content = content  # False = sem as descrições (resposta bem menor)
         self.timeout = timeout
 
     @classmethod
@@ -42,7 +43,7 @@ class GreenhouseSource:
 
     def fetch(self) -> list[Posting]:
         url = API_URL.format(company=self.company)
-        data = get_json(url, params={"content": "true"}, timeout=self.timeout)
+        data = get_json(url, params={"content": "true"} if self.content else None, timeout=self.timeout)
         jobs = data.get("jobs") if isinstance(data, Mapping) else None
         if not isinstance(jobs, list):
             raise SourceError(f"resposta inesperada de {url}: sem a lista 'jobs'")

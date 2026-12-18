@@ -65,3 +65,5 @@ class SearchProfile:
     remote_only: bool = False
     accept_unspecified_level: bool = True
     max_age_days: int | None = None  # descarta vagas publicadas há mais tempo; None = sem limite
+    english_needs_latam_or_remote: bool = True  # ver domain/hiring.py
+    allow_missing_description: bool = False  # vaga sem descrição é julgada só pelo título

@@ -83,10 +83,53 @@ def test_failure_alert_skips_notion(tmp_path, monkeypatch):
         sources=[{"type": "lever", "company": "x", "profile": "a"}],
         notifiers=[
             {"type": "telegram"},
-            {"type": "notion", "token": "ntn_x", "jobs_database_id": "43681a2a6fdc8184b255e773394a9cac"},
+            {"type": "notion", "token": "ntn_x", "jobs_database_id": "11111111222233334444555555555555"},
         ],
     )
     config = load_config(cfg)
     build_search(config, notify=True)  # o notion monta sem acessar a rede
     alert = build_failure_alert(config, cfg)
     assert [type(n).__name__ for n in alert._notifiers] == ["TelegramNotifier"]
+
+
+def test_discovered_companies_become_sources(tmp_path):
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+
+    store = JsonStore(tmp_path / "data")
+    for platform, company in (("lever", "x"), ("ashby", "nova")):  # lever:x já está em sources
+        store.set("companies", f"{platform}:{company}", {"platform": platform, "company": company})
+    options = {"sources": [{"type": "lever", "company": "x", "profile": "a"}]}
+    service = build_search(load_config(write(tmp_path, **options, discover={"profile": "a"})))
+    assert [(s.source.name, s.discovered) for s in service._sources] == [
+        ("lever:x", False),
+        ("ashby:nova", True),
+    ]
+    assert len(build_search(load_config(write(tmp_path, **options)))._sources) == 1  # sem a seção
+    with pytest.raises(ConfigError, match="discover usa o perfil"):
+        load_config(write(tmp_path, **options, discover={"profile": "zzz"}))
+
+
+def test_notion_source_uses_the_notifier_base(tmp_path):
+    source = {"type": "notion", "profile": "a"}
+    with pytest.raises(ConfigError, match="exige um notificador 'notion'"):
+        build_search(load_config(write(tmp_path, sources=[source])))
+    notion = {"type": "notion", "token": "ntn_x", "jobs_database_id": "11111111222233334444555555555555"}
+    service = build_search(load_config(write(tmp_path, sources=[source], notifiers=[notion])))
+    assert [s.source.name for s in service._sources] == ["notion:triagem"]
+
+
+def test_listed_companies_become_sources_without_the_scan(tmp_path):
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+
+    store = JsonStore(tmp_path / "data")
+    store.set("companies", "ashby:nova", {"platform": "ashby", "company": "nova"})
+    discover = {"profile": "a", "companies": {"inhire": ["dock", "x"], "ashby": ["nova"]}}
+    sources = [{"type": "inhire", "company": "x", "profile": "a"}]
+    service = build_search(load_config(write(tmp_path, sources=sources, discover=discover)))
+    assert [(s.source.name, s.discovered) for s in service._sources] == [
+        ("inhire:x", False),  # a de `sources` vale mais
+        ("ashby:nova", True),
+        ("inhire:dock", True),
+    ]
+    with pytest.raises(ConfigError):
+        load_config(write(tmp_path, discover={"profile": "a", "companies": {"inhire": ["../x"]}}))

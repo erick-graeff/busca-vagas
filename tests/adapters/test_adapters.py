@@ -338,3 +338,76 @@ def test_resume_renderer_writes_files(tmp_path):
     assert '<html lang="pt-BR">' in page and "Fulana de Tal" in page
     assert 'href="mailto:fulana@example.com"' in page and ">github.com/fulana<" in page
     assert '<p class="headline">Dev</p>' in page and "{{" not in page
+
+
+def test_cache_max_age_and_filtered_source():
+    from datetime import timedelta
+
+    from busca_vagas.adapters.outbound.sources.cached import CachedSource
+    from busca_vagas.adapters.outbound.sources.filtered import FilteredSource
+    from tests.application.fakes import FakeSource, InMemoryStore
+    from tests.conftest import make_posting
+
+    store = InMemoryStore()
+    inner = FakeSource([make_posting(id="1"), make_posting(id="2")])
+    source = FilteredSource(inner, lambda p: p.id == "1")
+    assert [p.id for p in CachedSource(source, store).fetch()] == ["1"]
+    inner._postings = []
+    hour = timedelta(hours=1)
+    assert len(CachedSource(source, store, refresh=True, max_age=hour).fetch()) == 1  # cache recente
+    assert CachedSource(source, store, refresh=True, max_age=timedelta(0)).fetch() == []
+
+
+def test_secondary_locations_are_kept():
+    from busca_vagas.adapters.outbound.sources.ashby import AshbySource
+
+    item = {"id": "1", "title": "Dev", "location": "New York", "secondaryLocations": [{"location": "Brazil"}]}
+    assert AshbySource("x").parse(item).location == "New York / Brazil"
+
+
+def test_json_store_batch_writes_once_at_the_end(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+
+    store = JsonStore(tmp_path)
+    with pytest.raises(RuntimeError), store.batch():
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: store.set("sources", str(i), i), range(200)))
+        assert not (tmp_path / "sources.json").exists()
+        raise RuntimeError  # mesmo com erro, o que já foi guardado vai para o disco
+    assert len(JsonStore(tmp_path).items("sources")) == 200
+    store.set("sources", "x", 1)  # fora do batch, grava na hora
+    assert JsonStore(tmp_path).has("sources", "x")
+
+
+def test_opencode_reports_the_free_limit_and_when_it_resets():
+    import json
+
+    from busca_vagas.adapters.outbound.llm.opencode_cli import OpencodeCLI
+
+    def error(**data):
+        return OpencodeCLI._extract_error("lixo\n" + json.dumps({"type": "error", "error": data}))
+
+    limit = error(type="provider.free-limit", message="Free usage limit reached.", status=429)
+    assert "Free usage limit" in str(limit) and limit.retry_after == 1800
+    assert error(message="x", status=429, retryAfterMs=3933000).retry_after == 3933
+    assert error(message="modelo não existe", status=404).retry_after is None
+    assert OpencodeCLI._extract_error(json.dumps({"type": "text", "part": {"text": "oi"}})) is None
+
+
+def test_inhire_only_fetches_details_of_wanted_postings(monkeypatch):
+    from busca_vagas.adapters.outbound.sources import inhire
+
+    data = _fixture("inhire_dock.json")
+    calls = []
+
+    def fake_get_json(url, **kwargs):
+        calls.append(url)
+        return data["list"] if url == inhire.API_URL else data["detail"]
+
+    monkeypatch.setattr(inhire, "get_json", fake_get_json)
+    chosen = data["list"]["jobsPage"][0]["jobId"]
+    source = inhire.InhireSource("dock", delay=0, wanted=lambda p: p.id == chosen)
+    assert [p.id for p in source.fetch()] == [chosen]
+    assert len(calls) == 2  # a lista e uma descrição

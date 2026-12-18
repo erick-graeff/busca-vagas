@@ -7,6 +7,7 @@ from dataclasses import asdict
 
 from busca_vagas.application.ports.llm import LLMClient, LLMError
 from busca_vagas.application.ports.storage import KeyValueStore
+from busca_vagas.domain.areas import parse_area
 from busca_vagas.domain.models import MatchResult, Posting
 from busca_vagas.domain.skills import SkillRequirement
 
@@ -42,6 +43,7 @@ def parse_response(raw: str) -> MatchResult:
         score=data.get("score"),
         job_summary=data.get("job_summary", ""),
         summary=data.get("summary", ""),
+        area=parse_area(data.get("area")),
         strengths=data.get("strengths", []),
         gaps=data.get("gaps", []),
         skills=parse_skills(data.get("skills")),
@@ -89,7 +91,7 @@ class MatchJobs:
         try:
             result = parse_response(self._llm.complete(prompt))
         except LLMError as e:
-            return MatchResult(error=str(e))
+            return MatchResult(error=str(e), retry_after=e.retry_after)
         if result.ok:  # falhas não são cacheadas, para serem retentadas
             self._store.set(CACHE_NAMESPACE, key, asdict(result))
         return result

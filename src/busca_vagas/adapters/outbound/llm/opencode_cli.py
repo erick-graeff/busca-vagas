@@ -10,6 +10,7 @@ from typing import Any
 from busca_vagas.application.ports.llm import LLMError
 
 DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free"
+DEFAULT_RETRY_AFTER = 1800  # segundos, quando o limite de uso não diz até quando vale
 
 
 class OpencodeCLI:
@@ -40,12 +41,34 @@ class OpencodeCLI:
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout, cwd=cwd)
             except subprocess.TimeoutExpired as e:
                 raise LLMError(f"opencode excedeu {self.timeout}s") from e
+        if error := self._extract_error(proc.stdout):
+            raise error
         if proc.returncode != 0:
             raise LLMError(proc.stderr.strip() or f"opencode saiu com código {proc.returncode}")
         text = self._extract_text(proc.stdout)
         if not text:
             raise LLMError("opencode não retornou texto")
         return text
+
+    @staticmethod
+    def _extract_error(stdout: str) -> LLMError | None:
+        """O motivo da falha vem num evento 'error' (o stderr costuma vir vazio)."""
+        for line in stdout.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get("type") != "error":
+                continue
+            error = event.get("error")
+            error = error if isinstance(error, dict) else {}
+            message = str(error.get("message") or error.get("name") or "erro sem detalhes")
+            if error.get("status") != 429:
+                return LLMError(f"opencode: {message}")
+            wait = error.get("retryAfterMs") or event.get("retryAfterMs")
+            seconds = wait / 1000 if isinstance(wait, int | float) else DEFAULT_RETRY_AFTER
+            return LLMError(f"opencode: {message}", retry_after=seconds)
+        return None
 
     @staticmethod
     def _extract_text(stdout: str) -> str:

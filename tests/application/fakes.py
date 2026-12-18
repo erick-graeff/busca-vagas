@@ -1,5 +1,6 @@
 """Implementações em memória das portas de saída, para testar o núcleo sem I/O."""
 
+from contextlib import nullcontext
 from typing import Any
 
 from busca_vagas.application.ports.inbound import SearchReport
@@ -59,6 +60,9 @@ class InMemoryStore:
 
     def items(self, namespace: str) -> dict[str, Any]:
         return dict(self.data.get(namespace, {}))
+
+    def batch(self):
+        return nullcontext()
 
 
 class FakeNotifier:

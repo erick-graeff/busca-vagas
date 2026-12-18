@@ -73,6 +73,98 @@
       "title": "CvConfig",
       "type": "object"
     },
+    "DiscoverConfig": {
+      "additionalProperties": false,
+      "description": "Descoberta de empresas (`busca-vagas discover`). As empresas encontradas viram fontes do\n`run`, com o perfil indicado aqui, sem precisar aparecer em `sources`.",
+      "properties": {
+        "profile": {
+          "description": "Perfil usado para escolher as empresas e filtrar as vagas delas.",
+          "title": "Profile",
+          "type": "string"
+        },
+        "platforms": {
+          "default": [
+            "greenhouse",
+            "lever",
+            "ashby"
+          ],
+          "description": "Plataformas varridas.",
+          "items": {
+            "enum": [
+              "greenhouse",
+              "lever",
+              "ashby"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Platforms",
+          "type": "array"
+        },
+        "companies": {
+          "additionalProperties": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][\\w.-]*$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "Empresas a acompanhar mesmo sem a varredura, por plataforma, ex.: {'inhire': ['dock']}. É o caminho para a InHire, que não tem lista pública de empresas.",
+          "propertyNames": {
+            "enum": [
+              "greenhouse",
+              "lever",
+              "ashby",
+              "inhire"
+            ]
+          },
+          "title": "Companies",
+          "type": "object"
+        },
+        "delay": {
+          "default": 0.15,
+          "description": "Intervalo mínimo (s) entre o início de duas consultas à mesma plataforma.",
+          "minimum": 0.1,
+          "title": "Delay",
+          "type": "number"
+        },
+        "workers": {
+          "default": 4,
+          "description": "Consultas simultâneas a cada plataforma.",
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Workers",
+          "type": "integer"
+        },
+        "timeout": {
+          "default": 20,
+          "description": "Tempo máximo (s) de cada consulta.",
+          "exclusiveMinimum": 0,
+          "title": "Timeout",
+          "type": "number"
+        },
+        "min_interval_days": {
+          "default": 1,
+          "description": "Não varre de novo se a última varredura completa tem menos de N dias.",
+          "minimum": 0,
+          "title": "Min Interval Days",
+          "type": "number"
+        },
+        "refresh_hours": {
+          "default": 6,
+          "description": "No `run --refresh`, consulta cada empresa encontrada no máximo a cada N horas.",
+          "minimum": 0,
+          "title": "Refresh Hours",
+          "type": "number"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "title": "DiscoverConfig",
+      "type": "object"
+    },
     "FilterConfig": {
       "additionalProperties": false,
       "description": "Filtro determinístico (sem IA): decide quais vagas passam e a pontuação de cada uma.",
@@ -141,6 +233,18 @@
       ],
       "title": "FilterConfig",
       "type": "object"
+    },
+    "JobArea": {
+      "enum": [
+        "software",
+        "ia",
+        "dados",
+        "seguranca",
+        "infra",
+        "outra"
+      ],
+      "title": "JobArea",
+      "type": "string"
     },
     "KeywordConfig": {
       "additionalProperties": false,
@@ -285,6 +389,15 @@
           "default": null,
           "description": "Prompt próprio. Vazio = prompt padrão do pacote.",
           "title": "Prompt"
+        },
+        "areas": {
+          "default": [],
+          "description": "Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, e as de outra área são descartadas com o motivo. Vazio = todas. Um prompt próprio precisa pedir o campo 'area'.",
+          "items": {
+            "$ref": "#/$defs/JobArea"
+          },
+          "title": "Areas",
+          "type": "array"
         }
       },
       "required": [
@@ -315,7 +428,7 @@
     },
     "NotifierConfig": {
       "additionalProperties": true,
-      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).\n\nnotion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou\n`jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);\n`only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).\nTambém é o destino do `cv --notion`.",
+      "description": "Notificador extra, acionado com --notify. Os demais campos dependem do `type`.\n\ntelegram: `token` e `chat_id` (ou $TELEGRAM_BOT_TOKEN e $TELEGRAM_CHAT_ID, preferível),\n`only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).\n\nnotion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou\n`jobs_data_source_id`; `skills_database_id` (tabela de habilidades, para `skills --notion`);\n`sync_skills` (padrão false: sincroniza as habilidades também no `run`, quando há vaga nova);\n`skills_min_postings` (padrão 2: só cria habilidades pedidas em ao menos N vagas);\n`only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).\nTambém é o destino do `cv --notion`.",
       "properties": {
         "type": {
           "description": "Tipo do notificador. Disponíveis: 'telegram', 'notion'.",
@@ -406,6 +519,18 @@
           "default": null,
           "description": "Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. null = sem limite.",
           "title": "Max Age Days"
+        },
+        "english_needs_latam_or_remote": {
+          "default": true,
+          "description": "Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
+          "title": "English Needs Latam Or Remote",
+          "type": "boolean"
+        },
+        "allow_missing_description": {
+          "default": false,
+          "description": "Aceita vagas sem descrição julgando só o título, sem exigir as palavras de `filter.required` nem avaliar com IA. Para a fonte `linkedin_email`.",
+          "title": "Allow Missing Description",
+          "type": "boolean"
         }
       },
       "title": "ProfileConfig",
@@ -446,10 +571,10 @@
     },
     "SourceConfig": {
       "additionalProperties": true,
-      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: [\"python\",\n\"backend\"]), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"), `state` (opcional,\nex.: \"Santa Catarina\"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),\n`since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),\n`timeout` (s, padrão 30).\ngreenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.\nashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.\nsmartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:\n\"br\"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),\n`max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.\ninhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.",
+      "description": "Fonte de vagas. Os demais campos dependem do `type`.\n\nlever: `company` (slug de jobs.lever.co/<company>), `timeout` (s, padrão 30).\ngupy: `terms` (lista de buscas no título das vagas do portal.gupy.io, ex.: [\"python\",\n\"backend\"]), `workplace_types` (opcional: \"remote\", \"hybrid\", \"on-site\"), `state` (opcional,\nex.: \"Santa Catarina\"), `max_pages` (páginas de 100 vagas por termo, padrão 3, máx. 20),\n`since_days` (opcional: ignora vagas mais antigas e para de paginar ao chegar nelas),\n`timeout` (s, padrão 30).\ngreenhouse: `company` (slug de job-boards.greenhouse.io/<company>), `timeout`.\nashby: `company` (slug de jobs.ashbyhq.com/<company>), `timeout`.\nsmartrecruiters: `company` (de jobs.smartrecruiters.com/<company>), `country` (opcional, ex.:\n\"br\"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),\n`max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.\ninhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.\nlinkedin_email: alertas de vaga do LinkedIn lidos do seu Gmail (antes: `busca-vagas gmail\n--login`); `since_days` (padrão 3, máx. 30), `timeout`. Os e-mails não trazem a descrição: use\num perfil com `allow_missing_description`.\nnotion: as linhas com Status \"Aguardando triagem\" da base do notificador `notion`, que precisa\nestar em `notifiers`. A descrição é o corpo da página. Sem opções próprias.",
       "properties": {
         "type": {
-          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', 'smartrecruiters', 'inhire'.",
+          "description": "Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', 'smartrecruiters', 'inhire', 'linkedin_email', 'notion'.",
           "title": "Type",
           "type": "string"
         },
@@ -552,6 +677,21 @@
       "title": "Sources",
       "type": "array"
     },
+    "workers": {
+      "default": 4,
+      "description": "No `run`, consultas simultâneas a cada plataforma (as plataformas sempre andam juntas).",
+      "maximum": 8,
+      "minimum": 1,
+      "title": "Workers",
+      "type": "integer"
+    },
+    "max_minutes": {
+      "default": 25,
+      "description": "No `run`, depois de N minutos não começa a avaliar outra vaga: as que faltam ficam em data/pipeline.json para a próxima execução. Use menos que o intervalo do cron.",
+      "exclusiveMinimum": 0,
+      "title": "Max Minutes",
+      "type": "number"
+    },
     "match": {
       "anyOf": [
         {
@@ -597,6 +737,17 @@
         "medium": 20,
         "aliases": {}
       }
+    },
+    "discover": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DiscoverConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

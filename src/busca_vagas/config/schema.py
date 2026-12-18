@@ -7,9 +7,11 @@ e documentar a config.
 """
 
 from pathlib import Path
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from busca_vagas.domain.areas import JobArea
 from busca_vagas.domain.models import Level
 
 SCHEMA_FILE = "config.schema.json"
@@ -113,6 +115,16 @@ class ProfileConfig(_Strict):
         description="Descarta vagas publicadas há mais de N dias. Vagas sem data não são descartadas. "
         "null = sem limite.",
     )
+    english_needs_latam_or_remote: bool = Field(
+        True,
+        description="Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas "
+        "sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
+    )
+    allow_missing_description: bool = Field(
+        False,
+        description="Aceita vagas sem descrição julgando só o título, sem exigir as palavras de "
+        "`filter.required` nem avaliar com IA. Para a fonte `linkedin_email`.",
+    )
 
 
 class SourceConfig(_Open):
@@ -130,11 +142,16 @@ class SourceConfig(_Open):
     "br"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),
     `max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.
     inhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.
+    linkedin_email: alertas de vaga do LinkedIn lidos do seu Gmail (antes: `busca-vagas gmail
+    --login`); `since_days` (padrão 3, máx. 30), `timeout`. Os e-mails não trazem a descrição: use
+    um perfil com `allow_missing_description`.
+    notion: as linhas com Status "Aguardando triagem" da base do notificador `notion`, que precisa
+    estar em `notifiers`. A descrição é o corpo da página. Sem opções próprias.
     """
 
     type: str = Field(
         description="Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', "
-        "'smartrecruiters', 'inhire'."
+        "'smartrecruiters', 'inhire', 'linkedin_email', 'notion'."
     )
     profile: str = Field(description="Nome de um perfil definido em `profiles`.")
 
@@ -153,6 +170,12 @@ class MatchConfig(_Open):
         "ele é enviado para a IA."
     )
     prompt: Path | None = Field(None, description="Prompt próprio. Vazio = prompt padrão do pacote.")
+    areas: list[JobArea] = Field(
+        [],
+        description="Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, "
+        "e as de outra área são descartadas com o motivo. Vazio = todas. Um prompt próprio precisa "
+        "pedir o campo 'area'.",
+    )
 
 
 class CvConfig(_Strict):
@@ -196,7 +219,9 @@ class NotifierConfig(_Open):
     `only_new` (padrão true), `max_results` (padrão 20), `include_errors` (padrão true).
 
     notion: `token` (ou $NOTION_TOKEN) e `jobs_database_id` (id ou link da base das vagas) ou
-    `jobs_data_source_id`; `skills_database_id` (tabela de habilidades, reservada: ainda não usada);
+    `jobs_data_source_id`; `skills_database_id` (tabela de habilidades, para `skills --notion`);
+    `sync_skills` (padrão false: sincroniza as habilidades também no `run`, quando há vaga nova);
+    `skills_min_postings` (padrão 2: só cria habilidades pedidas em ao menos N vagas);
     `only_new` (padrão false: sincroniza todas as selecionadas que ainda não estão na base).
     Também é o destino do `cv --notion`.
     """
@@ -218,6 +243,35 @@ class SkillsConfig(_Strict):
     )
 
 
+class DiscoverConfig(_Strict):
+    """Descoberta de empresas (`busca-vagas discover`). As empresas encontradas viram fontes do
+    `run`, com o perfil indicado aqui, sem precisar aparecer em `sources`."""
+
+    profile: str = Field(description="Perfil usado para escolher as empresas e filtrar as vagas delas.")
+    platforms: list[Literal["greenhouse", "lever", "ashby"]] = Field(
+        ["greenhouse", "lever", "ashby"], min_length=1, description="Plataformas varridas."
+    )
+    companies: dict[
+        Literal["greenhouse", "lever", "ashby", "inhire"],
+        list[Annotated[str, Field(pattern=r"^[A-Za-z0-9][\w.-]*$")]],
+    ] = Field(
+        {},
+        description="Empresas a acompanhar mesmo sem a varredura, por plataforma, ex.: {'inhire': "
+        "['dock']}. É o caminho para a InHire, que não tem lista pública de empresas.",
+    )
+    delay: float = Field(
+        0.15, ge=0.1, description="Intervalo mínimo (s) entre o início de duas consultas à mesma plataforma."
+    )
+    workers: int = Field(4, ge=1, le=8, description="Consultas simultâneas a cada plataforma.")
+    timeout: float = Field(20, gt=0, description="Tempo máximo (s) de cada consulta.")
+    min_interval_days: float = Field(
+        1, ge=0, description="Não varre de novo se a última varredura completa tem menos de N dias."
+    )
+    refresh_hours: float = Field(
+        6, ge=0, description="No `run --refresh`, consulta cada empresa encontrada no máximo a cada N horas."
+    )
+
+
 class AppConfig(_Strict):
     """Configuração do busca-vagas. Caminhos relativos são resolvidos a partir da pasta do arquivo."""
 
@@ -231,11 +285,24 @@ class AppConfig(_Strict):
     levels: LevelsConfig = LevelsConfig()
     profiles: dict[str, ProfileConfig] = Field(min_length=1, description="Perfis de busca, por nome.")
     sources: list[SourceConfig] = Field(min_length=1, description="Fontes de vagas.")
+    workers: int = Field(
+        4,
+        ge=1,
+        le=8,
+        description="No `run`, consultas simultâneas a cada plataforma (as plataformas sempre andam juntas).",
+    )
+    max_minutes: float = Field(
+        25,
+        gt=0,
+        description="No `run`, depois de N minutos não começa a avaliar outra vaga: as que faltam ficam em "
+        "data/pipeline.json para a próxima execução. Use menos que o intervalo do cron.",
+    )
     match: MatchConfig | None = None
     cv: CvConfig | None = None
     output: OutputConfig = OutputConfig()
     notifiers: list[NotifierConfig] = Field([], description="Notificadores acionados com --notify.")
     skills: SkillsConfig = SkillsConfig()
+    discover: DiscoverConfig | None = None
 
     @model_validator(mode="after")
     def _profiles_exist(self) -> "AppConfig":
@@ -244,6 +311,8 @@ class AppConfig(_Strict):
                 raise ValueError(
                     f"fonte '{source.type}' usa o perfil '{source.profile}', que não existe em profiles"
                 )
+        if self.discover and self.discover.profile not in self.profiles:
+            raise ValueError(f"discover usa o perfil '{self.discover.profile}', que não existe em profiles")
         return self
 
 

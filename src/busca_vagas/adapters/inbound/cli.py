@@ -5,10 +5,12 @@ import os
 import sys
 import time
 import traceback
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from busca_vagas.application.ports.inbound import Issue, SearchRequest
+from busca_vagas.application.ports.sources import SourceError
 
 DEFAULT_CONFIG = "config.json"
 
@@ -65,6 +67,58 @@ def _parser() -> argparse.ArgumentParser:
     skills.add_argument("--limit", type=int, default=40, help="quantas listar (padrão 40; 0 = todas)")
     skills.add_argument("--json", action="store_true", help="imprime a tabela em JSON")
 
+    skills.add_argument(
+        "--notion",
+        action="store_true",
+        help="sincroniza com a tabela de habilidades do Notion: traz o My Proficiency e manda a demanda",
+    )
+    skills.add_argument("--dry-run", action="store_true", help="com --notion: só mostra o que mudaria")
+
+    discover = sub.add_parser(
+        "discover",
+        help="procura empresas com vagas do seu interesse no Greenhouse, Lever e Ashby",
+        description="Percorre as listas públicas de empresas e guarda as que têm vaga do seu "
+        "interesse; o `run` passa a consultá-las. Leva horas, mas continua de onde parou. Sai na "
+        "hora se a última varredura completa for recente ou se outra estiver em andamento.",
+    )
+    _add_config(discover)
+    discover.add_argument("--force", action="store_true", help="varre mesmo se a última for recente")
+    discover.add_argument("--limit", type=int, metavar="N", help="só N empresas por plataforma (teste)")
+    discover.add_argument("--list", action="store_true", help="só lista as empresas já encontradas")
+
+    pipeline = sub.add_parser(
+        "pipeline",
+        help="mostra em que etapa está cada vaga nova (data/pipeline.json)",
+        description="Etapas: 'descricao' (procurando a descrição), 'avaliar' (falta a IA) e "
+        "'notificar' (falta entregar). As vagas concluídas saem daqui.",
+    )
+    _add_config(pipeline)
+
+    gmail = sub.add_parser(
+        "gmail",
+        help="lista as vagas dos alertas do LinkedIn no seu Gmail (--login autoriza o acesso)",
+        description="Mostra o que a fonte 'linkedin_email' lê dos alertas, sem filtrar nem gravar "
+        "nada. O acesso é só de leitura e fica salvo em <data_dir>/gmail/.",
+    )
+    _add_config(gmail)
+    gmail.add_argument("--login", action="store_true", help="autoriza (ou renova) o acesso no navegador")
+    gmail.add_argument(
+        "--status",
+        action="store_true",
+        help="diz se o acesso vale e até quando, sem ler e-mails (saída 2 = precisa do --login)",
+    )
+    gmail.add_argument(
+        "--check",
+        action="store_true",
+        help="relê as amostras que falharam (data/gmail/falhas) e apaga as que já são reconhecidas",
+    )
+    gmail.add_argument(
+        "--save-samples",
+        action="store_true",
+        help="salva os e-mails sem dados pessoais em data/gmail/amostras, para virarem fixtures",
+    )
+    gmail.add_argument("--days", type=int, default=3, help="alertas dos últimos N dias (padrão 3)")
+
     cv = sub.add_parser(
         "cv",
         help="gera um currículo adaptado para uma vaga (Markdown, HTML e PDF)",
@@ -73,7 +127,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_config(cv)
     cv.add_argument("vaga", nargs="?", help="chave (fonte:empresa:id), URL ou id de uma vaga já buscada")
-    cv.add_argument("--file", type=Path, help="descrição da vaga num arquivo de texto (1ª linha = título)")
+    cv.add_argument(
+        "--file",
+        type=Path,
+        help="descrição da vaga num arquivo de texto (1ª linha = título; junto com `vaga`, o arquivo "
+        "é só a descrição que faltava)",
+    )
     cv.add_argument("--company", default="", help="nome da empresa (com --file)")
     cv.add_argument("--lang", help="idioma do currículo, ex.: pt, en (padrão: o idioma da vaga)")
     cv.add_argument("--model", help="sobrescreve o modelo de IA da configuração")
@@ -107,6 +166,12 @@ def main(argv: list[str] | None = None) -> int:
         return _skills(args)
     if args.command == "cv":
         return _cv(args)
+    if args.command == "discover":
+        return _discover(args)
+    if args.command == "pipeline":
+        return _pipeline(args)
+    if args.command == "gmail":
+        return _gmail(args)
 
     # com saída redirecionada (cron), mantém stdout e stderr na ordem certa no log
     for stream in (sys.stdout, sys.stderr):
@@ -122,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args: argparse.Namespace) -> tuple[int, str]:
     # imports tardios: `--help` responde sem carregar pydantic/requests
+    from busca_vagas.adapters.outbound.storage.lock import file_lock
     from busca_vagas.bootstrap import build_search
     from busca_vagas.config.loader import ConfigError, load_config
 
@@ -133,7 +199,14 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
         )
         if args.notify and not config.notifiers:
             print("aviso: --notify sem nenhum item em 'notifiers' na configuração", file=sys.stderr)
-        report = search.run(SearchRequest(new_only=args.new_only, match=args.match, notify=args.notify))
+        request = SearchRequest(new_only=args.new_only, match=args.match, notify=args.notify)
+        if args.notify:  # duas execuções juntas avisariam as mesmas vagas duas vezes
+            with file_lock(config.data_dir / "run.lock") as acquired:
+                if not acquired:
+                    return EXIT_OK, "outra execução em andamento, nada a fazer"
+                report = search.run(request)
+        else:
+            report = search.run(request)
     except ConfigError as e:
         print(f"erro: {e}", file=sys.stderr)
         _alert(args, config, Issue("configuração", str(e)))
@@ -146,8 +219,158 @@ def _run(args: argparse.Namespace) -> tuple[int, str]:
     code = EXIT_PARTIAL if report.errors else EXIT_OK
     return (
         code,
-        f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos",
+        f"{len(report.results)} selecionadas, {len(report.new_results)} novas, {len(report.errors)} avisos"
+        + (f", {report.pending} na fila" if report.pending else "")
+        + (f", {len(report.discarded)} descartadas pela área" if report.discarded else ""),
     )
+
+
+def _discover(args: argparse.Namespace) -> int:
+    from busca_vagas.adapters.outbound.storage.json_store import JsonStore
+    from busca_vagas.adapters.outbound.storage.lock import file_lock
+    from busca_vagas.application.use_cases.discover import COMPANIES_TABLE
+    from busca_vagas.bootstrap import build_discover
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    def log(message: str) -> None:
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S} · {message}", flush=True)
+
+    try:
+        config = load_config(args.config)
+        if args.list:
+            rows = JsonStore(config.data_dir).items(COMPANIES_TABLE)
+            for key, row in sorted(rows.items()):
+                print(f"{key:<40} {row['jobs']:>3} vaga(s), ex.: {row['example']}")
+            print(f"{len(rows)} empresas")
+            return EXIT_OK
+        with file_lock(config.data_dir / "discover.lock") as acquired:
+            if not acquired:
+                log("discover: já tem uma varredura em andamento")
+                return EXIT_OK
+            # montado já com a trava: o estado é lido depois que a outra varredura terminou
+            report = build_discover(config, log).run(force=args.force, limit=args.limit)
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    except KeyboardInterrupt:
+        log("discover: interrompido; a próxima execução continua de onde parou")
+        return EXIT_PARTIAL
+
+    if report.skipped:
+        log(f"discover: última varredura completa em {report.finished_at[:16]}, nada a fazer")
+        return EXIT_OK
+    for error in report.errors:
+        log(f"AVISO: {error}")
+    status = "varredura completa" if report.complete else "incompleta, a próxima execução continua"
+    log(
+        f"discover: {status} · {report.checked} empresas consultadas, {len(report.new)} novas, "
+        f"{report.total_companies} em acompanhamento"
+    )
+    return EXIT_PARTIAL if report.errors else EXIT_OK
+
+
+def _pipeline(args: argparse.Namespace) -> int:
+    from busca_vagas.bootstrap import build_pipeline
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    try:
+        items = build_pipeline(load_config(args.config)).items()
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    for item in sorted(items, key=lambda i: i.stage):
+        p = item.result.posting
+        print(f"{item.stage:<10} {item.queued_at[:16]}  [{item.result.score:>3}] {p.title} ({p.company})")
+        if item.error:
+            print(f"{'':<10} última falha: {item.error}")
+    print(f"{len(items)} vagas no pipeline")
+    return EXIT_OK
+
+
+def _gmail(args: argparse.Namespace) -> int:
+    import webbrowser
+
+    from busca_vagas.adapters.outbound.sources.linkedin_email import save_sample
+    from busca_vagas.bootstrap import build_gmail, build_linkedin_email, gmail_login
+    from busca_vagas.config.loader import ConfigError, load_config
+
+    def open_url(url: str) -> None:
+        print(f"Autorize no navegador. Se ele não abrir, copie este endereço:\n\n{url}\n", flush=True)
+        webbrowser.open(url)
+
+    try:
+        config = load_config(args.config)
+        if args.login:
+            print(f"acesso autorizado, salvo em {gmail_login(config, open_url)}\n")
+        if args.status:
+            return _gmail_status(build_gmail(config))
+        source = build_linkedin_email(config, args.days)
+        if args.check:
+            return _check_samples(source.failures_dir)
+        if args.save_samples:
+            for message in source.messages():
+                print(save_sample(source.samples_dir, message))
+            return EXIT_OK
+        problem = None
+        try:
+            postings = source.fetch()
+        except SourceError as e:
+            if not e.postings:
+                raise
+            postings, problem = e.postings, e
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    except SourceError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    for p in postings:
+        print(f"{p.title}  ({p.company} / {p.location})\n      {p.url}")
+    print(f"\n{len(postings)} vagas nos alertas dos últimos {args.days} dias (antes do filtro)")
+    if problem:
+        print(f"AVISO: {problem}", file=sys.stderr)
+        return EXIT_PARTIAL
+    return EXIT_OK
+
+
+def _gmail_status(client) -> int:
+    from busca_vagas.adapters.outbound.gmail import GmailError
+
+    try:
+        expires_at = client.check_access()
+    except GmailError as e:
+        print(f"sem acesso: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    if expires_at is None:
+        print("acesso válido, sem prazo para vencer")
+    else:
+        left = expires_at - datetime.now()
+        print(f"acesso válido até {expires_at:%d/%m/%Y %H:%M} (faltam {left.days}d {left.seconds // 3600}h)")
+    return EXIT_OK
+
+
+def _check_samples(folder: Path) -> int:
+    from busca_vagas.adapters.outbound.sources.linkedin_email import read_email
+
+    failing = 0
+    for path in sorted(folder.glob("*.html")):
+        reading = read_email(path.read_text(encoding="utf-8"))
+        if reading.postings and not reading.missing:
+            path.unlink()
+            print(f"ok, apagada: {path.name} ({len(reading.postings)} vagas)")
+            continue
+        failing += 1
+        print(f"FALHA: {path} ({len(reading.postings)} vagas lidas, {len(reading.missing)} não reconhecidas)")
+    if not failing:
+        print("nenhuma amostra com falha")
+        return EXIT_OK
+    print(
+        "\nPara corrigir: peça ao agente de código para ajustar `read_email` em\n"
+        "src/busca_vagas/adapters/outbound/sources/linkedin_email.py até estas amostras serem lidas,\n"
+        "copiando uma delas para tests/fixtures/linkedin/. Depois rode `busca-vagas gmail --check`.\n"
+        "As vagas dos últimos `since_days` dias são lidas de novo sozinhas no próximo `run`."
+    )
+    return EXIT_PARTIAL
 
 
 def _skills(args: argparse.Namespace) -> int:
@@ -184,6 +407,12 @@ def _skills(args: argparse.Namespace) -> int:
             print(f"erro: habilidade '{name}' não encontrada (veja `busca-vagas skills`)", file=sys.stderr)
             return EXIT_CONFIG_ERROR
 
+    if args.dry_run and not args.notion:
+        print("erro: --dry-run só vale com --notion", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    if args.notion:
+        return _sync_skills(catalog, config, args.dry_run, args.model)
+
     rows = catalog.skills()
     if args.json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
@@ -206,6 +435,38 @@ def _skills(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _sync_skills(catalog, config, dry_run: bool, model: str | None) -> int:
+    from busca_vagas.application.ports.skills import SkillsBoardError
+    from busca_vagas.bootstrap import build_skill_classifier, build_skills_board, skills_min_postings
+    from busca_vagas.config.loader import ConfigError
+
+    try:
+        result = catalog.sync(
+            build_skills_board(config),
+            skills_min_postings(config),
+            classifier=build_skill_classifier(config, model),
+            dry_run=dry_run,
+        )
+    except ConfigError as e:
+        print(f"erro: {e}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    except SkillsBoardError as e:
+        print(f"erro ao sincronizar com o Notion: {e}", file=sys.stderr)
+        return EXIT_PARTIAL
+    if dry_run:
+        print("simulação: nada foi gravado")
+    for name, known in result.marks.items():
+        print(f"do Notion: {name} = {'domina' if known else 'não domina'}")
+    for name, labels in result.classified.items():
+        print(f"classificada pela IA: {name} = {labels.category or '?'} · {labels.area or '?'}")
+    print(f"criadas no Notion ({len(result.created)}): {', '.join(result.created) or '-'}")
+    print(f"atualizadas no Notion ({len(result.updated)}): {', '.join(result.updated) or '-'}")
+    if result.classify_error:
+        print(f"AVISO: categorias das habilidades: {result.classify_error}", file=sys.stderr)
+        return EXIT_PARTIAL
+    return EXIT_OK
+
+
 def _cv(args: argparse.Namespace) -> int:
     from busca_vagas.bootstrap import build_tailor, find_posting
     from busca_vagas.config.loader import ConfigError, load_config
@@ -223,7 +484,7 @@ def _cv(args: argparse.Namespace) -> int:
                 for path in tailor.render_base(lang):
                     print(path)
             return EXIT_OK
-        if args.file:
+        if args.file and not args.vaga:
             lines = args.file.read_text(encoding="utf-8").strip().splitlines()
             if not lines:
                 print(f"erro: {args.file} está vazio", file=sys.stderr)
@@ -239,8 +500,17 @@ def _cv(args: argparse.Namespace) -> int:
             posting = find_posting(config, args.vaga)
             if posting is None:
                 print(
-                    f"erro: vaga '{args.vaga}' não encontrada no cache (use a chave ou URL que o "
-                    "`run` mostra, ou --file com a descrição)",
+                    f"erro: vaga '{args.vaga}' não encontrada no cache nem no Notion (use "
+                    "a chave ou URL que o `run` mostra, ou --file com a descrição)",
+                    file=sys.stderr,
+                )
+                return EXIT_CONFIG_ERROR
+            if args.file:
+                posting = replace(posting, description=args.file.read_text(encoding="utf-8").strip())
+            if not posting.description and not args.attach:
+                print(
+                    "erro: esta vaga veio sem descrição. Copie o texto da vaga para um arquivo e use: "
+                    f"busca-vagas cv {args.vaga} --file ARQUIVO",
                     file=sys.stderr,
                 )
                 return EXIT_CONFIG_ERROR
