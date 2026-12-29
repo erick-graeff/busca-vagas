@@ -391,6 +391,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `profiles`             | Perfis por nome: `levels` (`junior`, `pleno`, `senior`, `master`), `countries`, `remote_only`, `max_age_days` (descarta vagas publicadas há mais de N dias). |
 | `sources`              | Fontes; `type` escolhe o adapter e os demais campos são dele.               |
 | `match`                | IA do `--match`; `resume` é o currículo **sem dados pessoais**.             |
+| `match.home`           | Onde você mora (veja [Residência](#residência-em-outro-lugar)). Vazio = qualquer lugar do Brasil. |
 | `match.areas`          | Áreas aceitas, informadas pela IA (veja [Área da vaga](#área-da-vaga)). Vazio = todas. |
 | `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
 | `max_minutes`          | No `run`, depois de N minutos deixa o resto para a próxima execução (padrão 25). |
@@ -412,6 +413,21 @@ avaliação do `--match`, a IA informa a área do trabalho principal, e `match.a
 As áreas são `software`, `ia`, `dados`, `seguranca`, `infra` e `outra`. As vagas das demais não são
 notificadas: aparecem no fim da saída como `[descartada]`, com o motivo, e ficam em `data/seen.json`. Se
 a vaga veio da triagem do Notion, a linha vira "Descartada". Sem uma área reconhecida, a vaga passa.
+
+### Residência em outro lugar
+
+O filtro aceita vagas da América Latina inteira, mas algumas exigem morar em outro lugar ("Residence in
+Buenos Aires"), ter autorização de trabalho nele ou ir ao escritório com regularidade, e isso só aparece
+no texto. Na mesma avaliação, a IA diz que lugar é esse. Fora do Brasil, a vaga é sempre descartada, do
+mesmo jeito que na área. Para descartar também as que exigem outra cidade do Brasil, diga onde você mora,
+com os nomes que valem para você (cidade, estado):
+
+```json
+"match": {"resume": "curriculo.md", "home": ["Florianópolis", "Santa Catarina"]}
+```
+
+"Joinville, Santa Catarina" não passa nesse exemplo: vale o lugar mais específico. Se a vaga aceita vários
+lugares, basta um servir; se não faz essa exigência, ela passa.
 
 ```bash
 grep -a -A1 "^\[descartada\]" data/cron.log   # para conferir o que foi descartado
