@@ -59,6 +59,18 @@ def test_telegram_credentials_only_required_with_notify(tmp_path, monkeypatch):
     build_search(config, notify=True)
 
 
+def test_disabled_notifier_is_ignored(tmp_path):
+    from busca_vagas.bootstrap import build_failure_alert
+
+    telegram = {"type": "telegram", "token": "t", "chat_id": "1"}
+    notion = {"type": "notion", "token": "t", "jobs_database_id": "0" * 32}
+    source = {"type": "lever", "company": "x", "profile": "a"}
+    cfg = write(tmp_path, sources=[source], notifiers=[{**telegram, "enabled": False}, notion])
+    config = load_config(cfg)
+    assert [type(n).__name__ for n in build_search(config, notify=True)._notifiers] == ["NotionNotifier"]
+    assert build_failure_alert(config, cfg) is None  # os avisos de falha também param
+
+
 def test_invalid_json_points_to_line(tmp_path):
     cfg = tmp_path / "c.json"
     cfg.write_text('{\n  "data_dir": "data",\n  "filter": {,}\n}')

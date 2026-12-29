@@ -43,6 +43,7 @@ def load_config(path: Path) -> AppConfig:
         config = AppConfig.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"{path}: configuração inválida:\n{e}") from e
+    config.notifiers = [n for n in config.notifiers if n.enabled]
     return _resolve_paths(config, path.parent.resolve())
 
 
@@ -94,7 +95,6 @@ def to_profile(profile_cfg: ProfileConfig) -> SearchProfile:
         accept_unspecified_level=profile_cfg.accept_unspecified_level,
         max_age_days=profile_cfg.max_age_days,
         english_needs_latam_or_remote=profile_cfg.english_needs_latam_or_remote,
-        allow_missing_description=profile_cfg.allow_missing_description,
     )
 
 

@@ -18,8 +18,6 @@ Fontes suportadas hoje:
 - **Ashby:** qualquer empresa em `jobs.ashbyhq.com/<empresa>` (ex.: `nubank`).
 - **SmartRecruiters:** qualquer empresa em `jobs.smartrecruiters.com/<empresa>`. A descrição exige
   uma requisição por vaga: em empresas grandes, use `country` e `query` para a API filtrar antes.
-- **LinkedIn, pelos alertas por e-mail:** lê no seu Gmail os alertas de vaga que o LinkedIn manda
-  ([como configurar](#vagas-por-e-mail-linkedin)). Nada é consultado no LinkedIn.
 - **InHire:** ATS brasileiro, qualquer empresa em `<empresa>.inhire.app` (ex.: `dock`). Também
   busca a descrição vaga a vaga (`max_details`).
 
@@ -83,7 +81,7 @@ Com `--notify`, cada vaga nova é gravada em `data/pipeline.json` com a etapa em
 passo lê as vagas da sua etapa e grava o resultado na hora:
 
 ```
-descricao ─▶ avaliar ─▶ notificar ─▶ vistas (data/seen.json)
+avaliar ─▶ notificar ─▶ vistas (data/seen.json)
 ```
 
 - **Muitas vagas de uma vez:** depois de `max_minutes` (padrão 25) a execução não começa outra
@@ -294,11 +292,12 @@ São cerca de 16 mil empresas, uma consulta cada. As plataformas são varridas a
 uma com até `workers` consultas simultâneas (padrão 4) e no máximo uma nova a cada `delay`
 segundos (padrão 0.15); se uma pedir para diminuir o ritmo, todas as consultas a ela esperam. O progresso fica em
 `data/discover.json`: se o computador desligar, a próxima execução continua de onde parou. O
-comando sai na hora se a última varredura completa tem menos de `min_interval_days` (padrão 1)
-ou se outra está em andamento, então o cron pode tentar várias vezes no dia:
+comando sai na hora se a última varredura completa tem menos de `min_interval_days` (padrão 7)
+ou se outra está em andamento, então o cron pode tentar várias vezes no dia, e a
+varredura sai na primeira vez em que o computador estiver ligado depois do prazo:
 
 ```cron
-*/30 * * * 6 cd /caminho/busca-vagas && .venv/bin/busca-vagas discover >> data/discover.log 2>&1
+15 */2 * * * cd /caminho/busca-vagas && .venv/bin/busca-vagas discover >> data/discover.log 2>&1
 ```
 
 No `run --refresh`, cada empresa encontrada é consultada no máximo a cada `refresh_hours`
@@ -311,64 +310,6 @@ título e perfil que interessam têm a descrição consultada:
 ```json
 "discover": {"profile": "pleno_ou_senior", "companies": {"inhire": ["dock", "contabilizei"]}}
 ```
-
-### Vagas por e-mail (LinkedIn)
-
-A fonte `linkedin_email` lê os alertas de vaga que chegam no seu Gmail, com acesso **só de
-leitura**. A API do Gmail é gratuita e não pede cartão nem conta de faturamento.
-
-1. No [Google Cloud](https://console.cloud.google.com/projectcreate), crie um projeto.
-2. Ative a [API do Gmail](https://console.cloud.google.com/apis/library/gmail.googleapis.com) nele.
-3. Em [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure o app no
-   **modo pessoal** (só para a sua conta, sem verificação). Se só aparecer "Externo", use-o e
-   publique o app ("Em produção", não exige Google Workspace). Em "Teste", inclua o seu e-mail em
-   "Usuários de teste"; a autorização [vence a cada 7 dias](#renovar-o-acesso-ao-gmail).
-4. Em [Clientes](https://console.cloud.google.com/auth/clients), crie um do tipo **App para
-   computador**, baixe o JSON e salve como `data/gmail/credentials.json`.
-5. Autorize e confira o que é lido dos e-mails:
-
-```bash
-uv run busca-vagas gmail --login   # abre o navegador; depois lista as vagas dos alertas
-uv run busca-vagas gmail --days 7  # só lista, sem filtrar
-uv run busca-vagas gmail --status  # o acesso vale? até quando?
-```
-
-6. Adicione o perfil e a fonte na config:
-
-```json
-"profiles": {"alertas": {"levels": ["pleno", "senior"], "remote_only": true, "allow_missing_description": true}},
-"sources": [{"type": "linkedin_email", "since_days": 3, "profile": "alertas"}]
-```
-
-O alerta só traz título, empresa, local e link. A descrição é procurada na página da própria
-empresa: vaga com o mesmo título na Gupy ou, se a empresa estiver nas listas públicas, no
-Greenhouse, Lever ou Ashby. Quando acha, a vaga segue o caminho normal (palavra obrigatória, nota da
-IA, mapa de habilidades) com o link da empresa. Quando não acha, é julgada só pelo título, por causa
-do `allow_missing_description`, e chega sem nota. Para o currículo, copie a descrição para um
-arquivo: `busca-vagas cv linkedin:Empresa:123 --file vaga.txt`.
-
-A página da vaga no LinkedIn não é lida: o `robots.txt` e os termos de uso dele proíbem acesso
-automatizado.
-
-**Quando o LinkedIn muda o e-mail:** todo link de vaga precisa render título, empresa e local. Se
-algum não render, as outras vagas seguem, chega um aviso (uma vez) e uma amostra sem dados pessoais
-fica em `data/gmail/falhas/`. Para corrigir:
-
-1. `busca-vagas gmail --check` lista as amostras que falham e diz o que pedir ao agente de código.
-2. Ajuste `read_email` com a amostra como fixture e rode o `--check` de novo: as já lidas são apagadas.
-3. Os e-mails dos últimos `since_days` dias são relidos sozinhos no próximo `run`.
-
-`busca-vagas gmail --save-samples` salva e-mails bons, também sem dados pessoais, para os testes.
-
-#### Renovar o acesso ao Gmail
-
-Com o app em "Teste", a autorização vence 7 dias depois de cada login. O `run` avisa 2 dias antes
-("prazo do acesso ao Gmail") e de novo se vencer ("acesso ao Gmail"); as outras fontes seguem. Para
-renovar, rode `busca-vagas gmail --login` ou, no Claude Code, peça `/renovar-gmail`. Os e-mails dos
-últimos `since_days` dias são relidos no próximo `run`, então nada se perde se você renovar nesse prazo.
-
-A autorização também para de valer se você trocar a senha do Google, revogar o acesso em
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions) ou passar 6 meses sem usar.
 
 ### Currículo adaptado por vaga
 
@@ -453,7 +394,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `match.areas`          | Áreas aceitas, informadas pela IA (veja [Área da vaga](#área-da-vaga)). Vazio = todas. |
 | `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
 | `max_minutes`          | No `run`, depois de N minutos deixa o resto para a próxima execução (padrão 25). |
-| `notifiers`            | Acionados com `--notify`.                                                  |
+| `notifiers`            | Acionados com `--notify`. `"enabled": false` desliga um sem apagar as opções. |
 | `skills`               | Mapa de habilidades: `high`, `medium` (limiares da prioridade) e `aliases`. |
 
 Os termos são palavras inteiras, sem diferenciar maiúsculas: `sql` não casa em "NoSQL", `java`
@@ -572,10 +513,6 @@ um teste avisa se ele ficar desatualizado).
   e `cv.mask` esconde outros termos (ex.: o nome do empregador).
   Os modelos gratuitos do opencode rodam num serviço externo.
 - O opencode roda numa pasta temporária, então o agente não enxerga os arquivos do projeto.
-- O acesso ao Gmail é só de leitura, e a fonte só usa e-mails de `jobalerts-noreply@linkedin.com` e
-  `jobs-noreply@linkedin.com`. A autorização
-  fica em `data/gmail/token.json`, legível só pelo seu usuário: quem tiver esse arquivo e o
-  `credentials.json` consegue ler o seu e-mail.
 - O token do bot dá controle total sobre ele: guarde-o em variável de ambiente, não no git. As
   mensagens de erro nunca mostram o token.
 - `config.json`, `data/`, `curriculo*` e as saídas ficam fora do git (veja o `.gitignore`).
