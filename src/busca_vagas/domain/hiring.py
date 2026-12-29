@@ -25,12 +25,19 @@ LATAM = "latam"
 ELSEWHERE = "fora"
 
 _LATAM_CODES = frozenset("AR BO BR CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV UY VE".split())
-_LATAM_TEXT = re.compile(
-    r"\b(latam|latin america|america latina|south america|america do sul|americas|brazil|brasil|"
-    r"argentina|bolivia|chile|colombia|costa rica|ecuador|equador|guatemala|(?<!new )mexico|panama|paraguay|"
-    r"paraguai|peru|uruguay|uruguai|venezuela|sao paulo|rio de janeiro|curitiba|florianopolis|"
-    r"belo horizonte|porto alegre|recife|campinas|brasilia|buenos aires|bogota|medellin|santiago|lima)\b"
+# o Brasil ou a região inteira: quem mora no Brasil pode se candidatar
+_BRAZIL_OR_REGION = (
+    r"latam|latin america|america latina|latinoamerica|south america|america do sul|americas|brazil|brasil|"
+    r"sao paulo|rio de janeiro|curitiba|florianopolis|belo horizonte|porto alegre|recife|campinas|brasilia"
 )
+_OTHER_LATAM = (
+    r"argentina|bolivia|chile|colombia|costa rica|ecuador|equador|guatemala|(?<!new )mexico|panama|paraguay|"
+    r"paraguai|peru|uruguay|uruguai|venezuela|buenos aires|bogota|medellin|santiago|(?<!nova )lima"
+)
+_BRAZIL_OR_REGION_TEXT = re.compile(rf"\b({_BRAZIL_OR_REGION})\b")
+_OTHER_LATAM_TEXT = re.compile(rf"\b({_OTHER_LATAM})\b")
+_LATAM_TEXT = re.compile(rf"\b({_BRAZIL_OR_REGION}|{_OTHER_LATAM})\b")
+_ANYWHERE = re.compile(r"\b(anywhere|worldwide|global|international)\b")
 _ELSEWHERE_TEXT = re.compile(
     r"\b(usa|u\.s\.a?|united states|estados unidos|canada|north america|emea|europe|europa|european union|"
     r"apac|asia|united kingdom|uk|england|london|ireland|germany|berlin|france|paris|spain|portugal|"
@@ -90,6 +97,18 @@ def can_apply(posting: Posting) -> bool:
     if posting.workplace_type:
         return posting.workplace_type.lower() == "remote"
     return bool(_REMOTE.search(f"{posting.location} {posting.title}"))
+
+
+def only_other_latam(posting: Posting) -> bool:
+    """O local (ou o país) é de outro país da América Latina, e nada na vaga cita o Brasil nem a
+    região. Sem descrição não dá para saber: não reprova."""
+    if not posting.description or posting.country.upper() == "BR":
+        return False
+    place = _plain(posting.location)
+    other = _OTHER_LATAM_TEXT.search(place) or (not place and posting.country.upper() in _LATAM_CODES)
+    if not other or _ANYWHERE.search(place):
+        return False
+    return not _BRAZIL_OR_REGION_TEXT.search(_plain(f"{place} {posting.title} {posting.description}"))
 
 
 def residence_rejection(must_live_in: str, home: Sequence[str] = ()) -> str:

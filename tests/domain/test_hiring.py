@@ -1,11 +1,12 @@
 import pytest
 
-from busca_vagas.domain.filtering import passes_profile
+from busca_vagas.domain.filtering import passes_profile, profile_rejection
 from busca_vagas.domain.hiring import (
     ELSEWHERE,
     LATAM,
     can_apply,
     hiring_region,
+    only_other_latam,
     residence_rejection,
 )
 from busca_vagas.domain.rules import FilterRules, Keyword, SearchProfile
@@ -37,6 +38,36 @@ PT = "Buscamos uma pessoa com experiência em Python para atuar em projetos"
 def test_region_and_can_apply(fields, region, ok):
     posting = make_posting(**{"country": "", "workplace_type": "remote", "description": EN, **fields})
     assert (hiring_region(posting), can_apply(posting)) == (region, ok)
+
+
+@pytest.mark.parametrize(
+    ("fields", "rejected"),
+    [
+        ({"location": "Bogotá, Colombia"}, True),
+        ({"location": "Houston; Mexico"}, True),
+        ({"location": "", "country": "CL"}, True),
+        ({"location": "Argentina / Brazil"}, False),
+        ({"location": "Colombia", "title": "Python Developer (LATAM)"}, False),
+        ({"location": "Colombia", "description": f"{EN}, anywhere in Latin America"}, False),
+        ({"location": "Colombia", "description": ""}, False),  # sem texto, não dá para saber
+        ({"location": "Worldwide / Mexico"}, False),
+        ({"location": "Nova Lima, MG"}, False),
+        ({"location": "Santiago", "country": "BR"}, False),
+        ({"location": "New Mexico, USA"}, False),
+        ({"location": "Remote"}, False),
+    ],
+)
+def test_only_other_latam_countries(fields, rejected):
+    posting = make_posting(**{"country": "", "description": EN, **fields})
+    assert only_other_latam(posting) == rejected
+
+
+def test_other_latam_countries_are_rejected_in_any_language():
+    rules = FilterRules(required=(Keyword("Python", ("python",), 1),))
+    for text in (EN, "Buscamos una persona con experiencia en Python para el equipo"):
+        posting = make_posting(description=text, country="", location="Lima, Perú")
+        assert "Lima, Perú" in profile_rejection(posting, SearchProfile(), rules)
+        assert not profile_rejection(posting, SearchProfile(english_needs_latam_or_remote=False), rules)
 
 
 def test_only_english_postings_are_checked():
