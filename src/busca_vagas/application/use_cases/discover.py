@@ -58,7 +58,7 @@ class DiscoverCompanies:
         rules: FilterRules,
         profile: SearchProfile,
         platforms: Sequence[str],
-        min_interval: timedelta = timedelta(days=1),
+        min_interval: timedelta = timedelta(days=7),
         max_failures: int = 20,  # falhas seguidas que fazem desistir da plataforma nesta execução
         save_every: int = 25,
         workers: int = 4,  # consultas simultâneas por plataforma

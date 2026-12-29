@@ -61,11 +61,11 @@ def test_keeps_only_companies_with_relevant_jobs(rules):
 def test_skips_when_last_sweep_is_recent(rules):
     web, store = Web(lever={"br": [GOOD]}), InMemoryStore()
     discover(rules, web, store).run()
-    assert discover(rules, web, store, NOW + timedelta(hours=10)).run().skipped
+    assert discover(rules, web, store, NOW + timedelta(days=6)).run().skipped
     assert len(web.probed) == 1
-    assert discover(rules, web, store, NOW + timedelta(hours=10)).run(force=True).complete
+    assert discover(rules, web, store, NOW + timedelta(days=6)).run(force=True).complete
     web.platforms["lever"]["br"] = [US]  # parou de contratar: sai da lista
-    report = discover(rules, web, store, NOW + timedelta(days=7)).run()
+    report = discover(rules, web, store, NOW + timedelta(days=14)).run()
     assert not report.skipped and report.total_companies == 0
 
 

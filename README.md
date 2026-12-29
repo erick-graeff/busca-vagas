@@ -292,11 +292,12 @@ São cerca de 16 mil empresas, uma consulta cada. As plataformas são varridas a
 uma com até `workers` consultas simultâneas (padrão 4) e no máximo uma nova a cada `delay`
 segundos (padrão 0.15); se uma pedir para diminuir o ritmo, todas as consultas a ela esperam. O progresso fica em
 `data/discover.json`: se o computador desligar, a próxima execução continua de onde parou. O
-comando sai na hora se a última varredura completa tem menos de `min_interval_days` (padrão 1)
-ou se outra está em andamento, então o cron pode tentar várias vezes no dia:
+comando sai na hora se a última varredura completa tem menos de `min_interval_days` (padrão 7)
+ou se outra está em andamento, então o cron pode tentar várias vezes no dia, e a
+varredura sai na primeira vez em que o computador estiver ligado depois do prazo:
 
 ```cron
-*/30 * * * 6 cd /caminho/busca-vagas && .venv/bin/busca-vagas discover >> data/discover.log 2>&1
+15 */2 * * * cd /caminho/busca-vagas && .venv/bin/busca-vagas discover >> data/discover.log 2>&1
 ```
 
 No `run --refresh`, cada empresa encontrada é consultada no máximo a cada `refresh_hours`
@@ -393,7 +394,7 @@ partida completo, e o [`config.schema.json`](config.schema.json) documenta e val
 | `match.areas`          | Áreas aceitas, informadas pela IA (veja [Área da vaga](#área-da-vaga)). Vazio = todas. |
 | `workers`              | No `run`, consultas simultâneas a cada plataforma (padrão 4).               |
 | `max_minutes`          | No `run`, depois de N minutos deixa o resto para a próxima execução (padrão 25). |
-| `notifiers`            | Acionados com `--notify`.                                                  |
+| `notifiers`            | Acionados com `--notify`. `"enabled": false` desliga um sem apagar as opções. |
 | `skills`               | Mapa de habilidades: `high`, `medium` (limiares da prioridade) e `aliases`. |
 
 Os termos são palavras inteiras, sem diferenciar maiúsculas: `sql` não casa em "NoSQL", `java`

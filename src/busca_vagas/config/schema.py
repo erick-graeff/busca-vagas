@@ -219,6 +219,7 @@ class NotifierConfig(_Open):
     """
 
     type: str = Field(description="Tipo do notificador. Disponíveis: 'telegram', 'notion'.")
+    enabled: bool = Field(True, description="false desliga o notificador sem apagar as opções dele.")
 
 
 class SkillsConfig(_Strict):
@@ -257,7 +258,7 @@ class DiscoverConfig(_Strict):
     workers: int = Field(4, ge=1, le=8, description="Consultas simultâneas a cada plataforma.")
     timeout: float = Field(20, gt=0, description="Tempo máximo (s) de cada consulta.")
     min_interval_days: float = Field(
-        1, ge=0, description="Não varre de novo se a última varredura completa tem menos de N dias."
+        7, ge=0, description="Não varre de novo se a última varredura completa tem menos de N dias."
     )
     refresh_hours: float = Field(
         6, ge=0, description="No `run --refresh`, consulta cada empresa encontrada no máximo a cada N horas."

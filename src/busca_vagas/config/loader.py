@@ -43,6 +43,7 @@ def load_config(path: Path) -> AppConfig:
         config = AppConfig.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"{path}: configuração inválida:\n{e}") from e
+    config.notifiers = [n for n in config.notifiers if n.enabled]
     return _resolve_paths(config, path.parent.resolve())
 
 
