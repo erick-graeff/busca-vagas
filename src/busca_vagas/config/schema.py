@@ -120,11 +120,6 @@ class ProfileConfig(_Strict):
         description="Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas "
         "sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
     )
-    allow_missing_description: bool = Field(
-        False,
-        description="Aceita vagas sem descrição julgando só o título, sem exigir as palavras de "
-        "`filter.required` nem avaliar com IA. Para a fonte `linkedin_email`.",
-    )
 
 
 class SourceConfig(_Open):
@@ -142,16 +137,13 @@ class SourceConfig(_Open):
     "br"), `query` (opcional, busca da própria API), `max_pages` (páginas de 100, padrão 5),
     `max_details` (descrições buscadas por execução, uma requisição cada, padrão 50), `timeout`.
     inhire: `company` (subdomínio de <company>.inhire.app), `max_details` (padrão 50), `timeout`.
-    linkedin_email: alertas de vaga do LinkedIn lidos do seu Gmail (antes: `busca-vagas gmail
-    --login`); `since_days` (padrão 3, máx. 30), `timeout`. Os e-mails não trazem a descrição: use
-    um perfil com `allow_missing_description`.
     notion: as linhas com Status "Aguardando triagem" da base do notificador `notion`, que precisa
     estar em `notifiers`. A descrição é o corpo da página. Sem opções próprias.
     """
 
     type: str = Field(
         description="Tipo da fonte. Disponíveis: 'lever', 'gupy', 'greenhouse', 'ashby', "
-        "'smartrecruiters', 'inhire', 'linkedin_email', 'notion'."
+        "'smartrecruiters', 'inhire', 'notion'."
     )
     profile: str = Field(description="Nome de um perfil definido em `profiles`.")
 

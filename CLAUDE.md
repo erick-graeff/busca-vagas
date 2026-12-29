@@ -15,9 +15,9 @@ uv run ruff check . && uv run ruff format .              # lint e formatação (
 uv run busca-vagas schema > config.schema.json           # obrigatório depois de mexer em config/schema.py
 ```
 
-Subcomandos da CLI: `run`, `discover`, `pipeline`, `skills`, `cv`, `gmail`, `schema` (detalhes no README).
+Subcomandos da CLI: `run`, `discover`, `pipeline`, `skills`, `cv`, `schema` (detalhes no README).
 
-Para experimentar sem efeitos externos, rode `run` **sem** `--notify`: ele não envia nada, não marca vagas como vistas e não toca no pipeline. `run --notify`, `skills --notion` e `cv --notion` gravam no Telegram/Notion reais do `config.json`; `skills --notion --dry-run` só simula. `--match` e `cv` gastam a cota gratuita da IA.
+Para experimentar sem efeitos externos, rode `run` **sem** `--notify`: ele não envia nada, não marca vagas como vistas e não toca no pipeline. `run --notify`, `skills --notion` e `cv --notion` gravam no Telegram/Notion reais do `config.json`; `skills --notion --dry-run` só simula. `--match`, `cv`, `skills --reprocess` e `skills --notion` (sem `--dry-run`) gastam a cota gratuita da IA.
 
 ## Arquitetura
 
@@ -30,9 +30,9 @@ Hexagonal, com dependências só para dentro: `adapters → application → doma
 
 ### Fluxo do `run` (`application/use_cases/search_jobs.py`)
 
-fetch paralelo → dedupe por `Posting.key` → perfil → regras → novas → descrição → match IA → notificação → vistas e mapa de habilidades → report.
+fetch paralelo → dedupe por `Posting.key` → perfil → regras → novas → match IA → notificação → vistas e mapa de habilidades → report.
 
-Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga nova passa por `data/pipeline.json` (`descricao → avaliar → notificar`, em `pipeline.py`) e cada etapa grava na hora, para uma execução interrompida continuar depois. Ao mexer aqui, preserve:
+Há dois caminhos: sem `notify` é só consulta; com `notify` (o cron) cada vaga nova passa por `data/pipeline.json` (`avaliar → notificar`, em `pipeline.py`) e cada etapa grava na hora, para uma execução interrompida continuar depois. Ao mexer aqui, preserve:
 
 - A vaga só vira vista (`seen`) e sai do pipeline quando **todos** os notificadores a receberam; `delivered` guarda quem já recebeu, para não repetir.
 - Falhas não fatais viram `Issue` no relatório (saída 2), não exceções. `Issue.subject` precisa ser estável entre execuções: é por ele que o alerta sai uma vez só e que se detecta o "voltou a funcionar".

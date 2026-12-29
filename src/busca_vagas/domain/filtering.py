@@ -64,7 +64,7 @@ def rejection(
     """Por que a vaga não é selecionada, para mostrar à pessoa ('' = é selecionada)."""
     if reason := profile_rejection(posting, profile, rules, now) or title_rejection(posting.title, rules):
         return reason
-    if score(posting, rules, profile.allow_missing_description) is None:
+    if score(posting, rules) is None:
         return f"o texto não cita {' nem '.join(kw.name for kw in rules.required)}"
     return ""
 
@@ -80,14 +80,8 @@ def same_job_key(posting: Posting) -> tuple[str, str]:
     return plain(posting.company), plain(posting.title)
 
 
-def score(
-    posting: Posting, rules: FilterRules, allow_missing_description: bool = False
-) -> ScoredPosting | None:
-    """Pontua a vaga, ou None se ela não passar nas regras de título/stack/palavra obrigatória.
-
-    Com `allow_missing_description`, uma vaga sem descrição não precisa citar a palavra
-    obrigatória: o título costuma não dizer a linguagem."""
-    title_only = allow_missing_description and not posting.description
+def score(posting: Posting, rules: FilterRules) -> ScoredPosting | None:
+    """Pontua a vaga, ou None se ela não passar nas regras de título/stack/palavra obrigatória."""
     title = posting.title
     if not title_passes(title, rules):
         return None
@@ -108,7 +102,7 @@ def score(
         if in_title:
             title_matched.append(kw.name)
 
-    if not matched and not title_only:  # nenhuma palavra obrigatória
+    if not matched:  # nenhuma palavra obrigatória
         return None
 
     for kw in rules.keywords:
@@ -120,9 +114,7 @@ def score(
         if in_title:
             title_matched.append(kw.name)
 
-    return ScoredPosting(
-        posting=posting, score=total, matched=matched, title_matched=title_matched, title_only=title_only
-    )
+    return ScoredPosting(posting=posting, score=total, matched=matched, title_matched=title_matched)
 
 
 def rank(results: list[ScoredPosting]) -> list[ScoredPosting]:

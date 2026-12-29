@@ -10,7 +10,6 @@ from datetime import datetime
 from pathlib import Path
 
 from busca_vagas.application.ports.inbound import Issue, SearchRequest
-from busca_vagas.application.ports.sources import SourceError
 
 DEFAULT_CONFIG = "config.json"
 
@@ -89,35 +88,10 @@ def _parser() -> argparse.ArgumentParser:
     pipeline = sub.add_parser(
         "pipeline",
         help="mostra em que etapa está cada vaga nova (data/pipeline.json)",
-        description="Etapas: 'descricao' (procurando a descrição), 'avaliar' (falta a IA) e "
-        "'notificar' (falta entregar). As vagas concluídas saem daqui.",
+        description="Etapas: 'avaliar' (falta a IA) e 'notificar' (falta entregar). "
+        "As vagas concluídas saem daqui.",
     )
     _add_config(pipeline)
-
-    gmail = sub.add_parser(
-        "gmail",
-        help="lista as vagas dos alertas do LinkedIn no seu Gmail (--login autoriza o acesso)",
-        description="Mostra o que a fonte 'linkedin_email' lê dos alertas, sem filtrar nem gravar "
-        "nada. O acesso é só de leitura e fica salvo em <data_dir>/gmail/.",
-    )
-    _add_config(gmail)
-    gmail.add_argument("--login", action="store_true", help="autoriza (ou renova) o acesso no navegador")
-    gmail.add_argument(
-        "--status",
-        action="store_true",
-        help="diz se o acesso vale e até quando, sem ler e-mails (saída 2 = precisa do --login)",
-    )
-    gmail.add_argument(
-        "--check",
-        action="store_true",
-        help="relê as amostras que falharam (data/gmail/falhas) e apaga as que já são reconhecidas",
-    )
-    gmail.add_argument(
-        "--save-samples",
-        action="store_true",
-        help="salva os e-mails sem dados pessoais em data/gmail/amostras, para virarem fixtures",
-    )
-    gmail.add_argument("--days", type=int, default=3, help="alertas dos últimos N dias (padrão 3)")
 
     cv = sub.add_parser(
         "cv",
@@ -170,8 +144,6 @@ def main(argv: list[str] | None = None) -> int:
         return _discover(args)
     if args.command == "pipeline":
         return _pipeline(args)
-    if args.command == "gmail":
-        return _gmail(args)
 
     # com saída redirecionada (cron), mantém stdout e stderr na ordem certa no log
     for stream in (sys.stdout, sys.stderr):
@@ -285,92 +257,6 @@ def _pipeline(args: argparse.Namespace) -> int:
             print(f"{'':<10} última falha: {item.error}")
     print(f"{len(items)} vagas no pipeline")
     return EXIT_OK
-
-
-def _gmail(args: argparse.Namespace) -> int:
-    import webbrowser
-
-    from busca_vagas.adapters.outbound.sources.linkedin_email import save_sample
-    from busca_vagas.bootstrap import build_gmail, build_linkedin_email, gmail_login
-    from busca_vagas.config.loader import ConfigError, load_config
-
-    def open_url(url: str) -> None:
-        print(f"Autorize no navegador. Se ele não abrir, copie este endereço:\n\n{url}\n", flush=True)
-        webbrowser.open(url)
-
-    try:
-        config = load_config(args.config)
-        if args.login:
-            print(f"acesso autorizado, salvo em {gmail_login(config, open_url)}\n")
-        if args.status:
-            return _gmail_status(build_gmail(config))
-        source = build_linkedin_email(config, args.days)
-        if args.check:
-            return _check_samples(source.failures_dir)
-        if args.save_samples:
-            for message in source.messages():
-                print(save_sample(source.samples_dir, message))
-            return EXIT_OK
-        problem = None
-        try:
-            postings = source.fetch()
-        except SourceError as e:
-            if not e.postings:
-                raise
-            postings, problem = e.postings, e
-    except ConfigError as e:
-        print(f"erro: {e}", file=sys.stderr)
-        return EXIT_CONFIG_ERROR
-    except SourceError as e:
-        print(f"erro: {e}", file=sys.stderr)
-        return EXIT_PARTIAL
-    for p in postings:
-        print(f"{p.title}  ({p.company} / {p.location})\n      {p.url}")
-    print(f"\n{len(postings)} vagas nos alertas dos últimos {args.days} dias (antes do filtro)")
-    if problem:
-        print(f"AVISO: {problem}", file=sys.stderr)
-        return EXIT_PARTIAL
-    return EXIT_OK
-
-
-def _gmail_status(client) -> int:
-    from busca_vagas.adapters.outbound.gmail import GmailError
-
-    try:
-        expires_at = client.check_access()
-    except GmailError as e:
-        print(f"sem acesso: {e}", file=sys.stderr)
-        return EXIT_PARTIAL
-    if expires_at is None:
-        print("acesso válido, sem prazo para vencer")
-    else:
-        left = expires_at - datetime.now()
-        print(f"acesso válido até {expires_at:%d/%m/%Y %H:%M} (faltam {left.days}d {left.seconds // 3600}h)")
-    return EXIT_OK
-
-
-def _check_samples(folder: Path) -> int:
-    from busca_vagas.adapters.outbound.sources.linkedin_email import read_email
-
-    failing = 0
-    for path in sorted(folder.glob("*.html")):
-        reading = read_email(path.read_text(encoding="utf-8"))
-        if reading.postings and not reading.missing:
-            path.unlink()
-            print(f"ok, apagada: {path.name} ({len(reading.postings)} vagas)")
-            continue
-        failing += 1
-        print(f"FALHA: {path} ({len(reading.postings)} vagas lidas, {len(reading.missing)} não reconhecidas)")
-    if not failing:
-        print("nenhuma amostra com falha")
-        return EXIT_OK
-    print(
-        "\nPara corrigir: peça ao agente de código para ajustar `read_email` em\n"
-        "src/busca_vagas/adapters/outbound/sources/linkedin_email.py até estas amostras serem lidas,\n"
-        "copiando uma delas para tests/fixtures/linkedin/. Depois rode `busca-vagas gmail --check`.\n"
-        "As vagas dos últimos `since_days` dias são lidas de novo sozinhas no próximo `run`."
-    )
-    return EXIT_PARTIAL
 
 
 def _skills(args: argparse.Namespace) -> int:
