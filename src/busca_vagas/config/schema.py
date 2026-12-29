@@ -118,7 +118,8 @@ class ProfileConfig(_Strict):
     english_needs_latam_or_remote: bool = Field(
         True,
         description="Vagas em inglês só passam se contratarem no Brasil/LATAM ou se forem remotas "
-        "sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa).",
+        "sem dizer que só aceitam outra região (ex.: 'Remote - US' não passa). Em qualquer idioma, não "
+        "passam as que só citam outros países da América Latina (ex.: 'Bogotá, Colombia').",
     )
 
 

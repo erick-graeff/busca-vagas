@@ -437,7 +437,11 @@ grep -a -A1 "^\[descartada\]" data/cron.log   # para conferir o que foi descarta
 
 Vagas em inglês aparecem com `[EN]` e só passam se contratarem no Brasil/LATAM ou se forem
 remotas. Uma remota que diz aceitar só outra região ("Remote - US", "must be based in the UK")
-não passa. Para desligar: `"english_needs_latam_or_remote": false` no perfil.
+não passa.
+
+Em qualquer idioma, também não passa a vaga cujo local só cita outros países da América Latina
+("Bogotá, Colombia"), se nem o título nem a descrição falam do Brasil ou da região ("LATAM", "Latin
+America"). Para desligar as duas regras: `"english_needs_latam_or_remote": false` no perfil.
 
 ### Como a vaga é pontuada
 

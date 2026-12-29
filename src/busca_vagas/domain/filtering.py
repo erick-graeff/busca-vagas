@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
-from busca_vagas.domain.hiring import can_apply, guess_language
+from busca_vagas.domain.hiring import can_apply, guess_language, only_other_latam
 from busca_vagas.domain.levels import detect_levels
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
@@ -34,6 +34,8 @@ def profile_rejection(
     if profile.english_needs_latam_or_remote and guess_language(posting.searchable_text) == "en":
         if not can_apply(posting):
             return "vaga em inglês sem sinal de que contrata no Brasil"
+    if profile.english_needs_latam_or_remote and only_other_latam(posting):
+        return f"só cita outros países, sem sinal de que contrata no Brasil ({posting.location})"
     levels = detect_levels(posting.title, rules.level_patterns)
     if not levels:
         return "" if profile.accept_unspecified_level else "o título não diz a senioridade"
