@@ -78,6 +78,7 @@ class MatchResult:
     job_summary: str = ""  # descrição breve da vaga em si
     summary: str = ""  # avaliação da aderência
     area: str = ""  # JobArea; vazio = a IA não informou
+    must_live_in: str = ""  # onde a vaga exige morar, como a IA escreveu; vazio = não exige
     strengths: list[str] = field(default_factory=list)
     gaps: list[str] = field(default_factory=list)
     skills: list[SkillRequirement] = field(default_factory=list)  # habilidades que a vaga pede

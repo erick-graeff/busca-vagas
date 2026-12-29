@@ -6,6 +6,7 @@ Uma remota que diz aceitar só outra região ("Remote - US", "must be based in t
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 from busca_vagas.domain.models import Posting
 
@@ -43,6 +44,13 @@ _MUST_LIVE = re.compile(
     r"(?:be\s+)?(?:based|located|reside|residing|live|living)\b([^.;\n]{0,80})",
     re.I,
 )
+
+# respostas da IA que não limitam a um lugar, e as que são o Brasil ou a região inteira
+_NO_PLACE = re.compile(r"(nenhum|nenhuma|nao|none|null|vazio|remoto|remote|qualquer lugar|n/a|-)?\W*")
+_WHOLE_REGION = re.compile(
+    r"\W*(brazil|brasil|latam|latin america|america latina|south america|america do sul|americas)\W*"
+)
+_BRAZIL = re.compile(r"\b(brazil|brasil)\b")
 
 
 def guess_language(text: str) -> str:
@@ -82,3 +90,26 @@ def can_apply(posting: Posting) -> bool:
     if posting.workplace_type:
         return posting.workplace_type.lower() == "remote"
     return bool(_REMOTE.search(f"{posting.location} {posting.title}"))
+
+
+def residence_rejection(must_live_in: str, home: Sequence[str] = ()) -> str:
+    """Por que a exigência de residência reprova a vaga ('' = passa). `must_live_in` é o que a IA
+    informou ("São Paulo, Brasil"; vários lugares separados por ";": basta um servir). `home` são os
+    nomes de onde a pessoa mora; sem ele, qualquer lugar do Brasil serve."""
+    places = [p for p in must_live_in.split(";") if not _NO_PLACE.fullmatch(_plain(p).strip())]
+    if not places or any(_suits(_plain(p), [_plain(h) for h in home]) for p in places):
+        return ""
+    return f"exige morar ou poder trabalhar em outro lugar, segundo a IA: {must_live_in.strip()}"
+
+
+def _suits(place: str, home: Sequence[str]) -> bool:
+    if _WHOLE_REGION.fullmatch(place):
+        return True
+    if not home:
+        return bool(_BRAZIL.search(place))
+    specific = place.partition(",")[0]  # "Maringá, Paraná, Brasil" não serve para quem mora no Paraná
+    return any(re.search(rf"\b{re.escape(h)}\b", specific) for h in home)
+
+
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()

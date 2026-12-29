@@ -471,6 +471,31 @@ def test_postings_of_other_areas_are_discarded_after_the_ai(rules):
     assert (again.results, again.discarded) == ([], [])
 
 
+def test_postings_that_require_living_elsewhere_are_discarded(rules):
+    class ResidenceLLM(FakeLLM):
+        def complete(self, prompt):
+            place = "São Paulo, Brasil" if "Backend" in prompt else ""
+            return f'{{"score": 78, "area": "software", "must_live_in": "{place}"}}'
+
+    postings = [
+        make_posting(id="1", title="Senior Python Backend Developer"),
+        make_posting(id="2", title="Senior Python Developer"),
+    ]
+    triage, store, notifier = FakeTriage(postings), InMemoryStore(), FakeNotifier()
+    report = SearchJobsService(
+        sources=[TriageSpec(triage, PROFILE)],
+        rules=rules,
+        store=store,
+        notifiers=[notifier],
+        matcher=MatchJobs(ResidenceLLM(), store, "{title}", "cv"),
+        home=["Curitiba"],
+    ).run(SearchRequest(match=True, new_only=True, notify=True))
+    reason = "exige morar ou poder trabalhar em outro lugar, segundo a IA: São Paulo, Brasil"
+    assert [r.posting.id for r in notifier.reports[0].results] == ["2"]
+    assert [(d.posting.id, d.reason) for d in report.discarded] == [("1", reason)]
+    assert triage.rejected == {postings[0].key: reason}
+
+
 def test_area_also_applies_without_notify(rules):
     store = InMemoryStore()
     sources = [SourceSpec(FakeSource(AREA_POSTINGS), PROFILE)]

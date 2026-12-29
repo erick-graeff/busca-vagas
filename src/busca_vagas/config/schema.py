@@ -162,6 +162,12 @@ class MatchConfig(_Open):
         "ele é enviado para a IA."
     )
     prompt: Path | None = Field(None, description="Prompt próprio. Vazio = prompt padrão do pacote.")
+    home: list[Annotated[str, Field(min_length=1)]] = Field(
+        [],
+        description="Onde você mora, com os nomes que valem (ex.: ['Florianópolis', 'Santa Catarina']). "
+        "Descarta as vagas que, segundo a IA, exigem morar em outro lugar. Vazio = só "
+        "descarta as de fora do Brasil.",
+    )
     areas: list[JobArea] = Field(
         [],
         description="Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, "

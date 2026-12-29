@@ -1,7 +1,13 @@
 import pytest
 
 from busca_vagas.domain.filtering import passes_profile
-from busca_vagas.domain.hiring import ELSEWHERE, LATAM, can_apply, hiring_region
+from busca_vagas.domain.hiring import (
+    ELSEWHERE,
+    LATAM,
+    can_apply,
+    hiring_region,
+    residence_rejection,
+)
 from busca_vagas.domain.rules import FilterRules, Keyword, SearchProfile
 from tests.conftest import make_posting
 
@@ -41,3 +47,25 @@ def test_only_english_postings_are_checked():
     assert passes_profile(make_posting(description=PT, **elsewhere), profile, rules)
     off = SearchProfile(english_needs_latam_or_remote=False)
     assert passes_profile(make_posting(description=EN, **elsewhere), off, rules)
+
+
+@pytest.mark.parametrize(
+    ("place", "in_brazil", "in_curitiba"),  # serve para quem aceita o Brasil todo? e para quem é de Curitiba?
+    [
+        ("", True, True),
+        ("nenhum", True, True),
+        ("Brasil", True, True),
+        ("América Latina", True, True),
+        ("Curitiba, Brasil", True, True),
+        ("Região Metropolitana de Curitiba, Paraná, Brasil", True, True),
+        ("Paraná, Brasil", True, True),
+        ("São Paulo, Brasil; Curitiba, Brasil", True, True),
+        ("São Paulo, Brasil", True, False),
+        ("Maringá, Paraná, Brasil", True, False),
+        ("Buenos Aires, Argentina", False, False),
+        ("Estados Unidos", False, False),
+    ],
+)
+def test_required_residence(place, in_brazil, in_curitiba):
+    assert (residence_rejection(place) == "") == in_brazil
+    assert (residence_rejection(place, ["Curitiba", "Paraná"]) == "") == in_curitiba

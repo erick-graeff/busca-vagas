@@ -31,7 +31,7 @@ class Issue:
 
 @dataclass(frozen=True)
 class Discarded:
-    """Vaga que passou no filtro, mas não na área informada pela IA."""
+    """Vaga que passou no filtro, mas não no que a IA leu nela (residência, área)."""
 
     posting: Posting
     reason: str

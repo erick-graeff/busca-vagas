@@ -23,6 +23,7 @@ from busca_vagas.application.use_cases.pipeline import Pipeline, PipelineItem, S
 from busca_vagas.application.use_cases.skills import SkillsCatalog
 from busca_vagas.domain.areas import JobArea, area_rejection
 from busca_vagas.domain.filtering import passes_profile, rank, rejection, same_job_key, score
+from busca_vagas.domain.hiring import residence_rejection
 from busca_vagas.domain.models import Posting, ScoredPosting
 from busca_vagas.domain.rules import FilterRules, SearchProfile
 
@@ -65,6 +66,7 @@ class SearchJobsService:
         skill_classifier: SkillClassifier | None = None,  # categoria e área das habilidades novas
         max_minutes: float = 25,  # depois disso não começa outra vaga: fica para a próxima execução
         areas: frozenset[JobArea] = frozenset(),  # áreas aceitas, na avaliação da IA (vazio = todas)
+        home: Sequence[str] = (),  # onde a pessoa mora (vazio = qualquer lugar do Brasil)
         workers: int = 4,  # consultas simultâneas a cada plataforma
         clock: Callable[[], datetime] = datetime.now,
         monotonic: Callable[[], float] = time.monotonic,
@@ -82,6 +84,7 @@ class SearchJobsService:
         self._max_seconds = max_minutes * 60
         self._monotonic = monotonic
         self._areas = areas
+        self._home = home
         self._workers = workers
         self._clock = clock
 
@@ -148,7 +151,7 @@ class SearchJobsService:
             shown = new + known
             if request.match:
                 errors += self._match_now(shown)
-                shown = self._wanted_areas(shown, discarded)
+                shown = self._wanted(shown, discarded)
             report = SearchReport(
                 generated_at=now,
                 total_fetched=total,
@@ -173,10 +176,10 @@ class SearchJobsService:
             # [6] cada etapa processa as vagas que estão nela, inclusive as de execuções anteriores
             if request.match:
                 errors += self._evaluate(pipeline)
-                errors += self._discard_areas(pipeline, triage, discarded, now)
+                errors += self._discard_unwanted(pipeline, triage, discarded, now)
                 errors += self._match_now(known)
-                known = self._wanted_areas(known, discarded)
-            ready = [i for i in pipeline.items(Stage.NOTIFY) if not self._area_rejection(i.result)]
+                known = self._wanted(known, discarded)
+            ready = [i for i in pipeline.items(Stage.NOTIFY) if not self._ai_rejection(i.result)]
             if not request.match:  # sem IA nesta execução: entrega sem a nota
                 ready += pipeline.items(Stage.MATCH)
             report = self._deliver(pipeline, ready, known, errors, total, now)
@@ -205,24 +208,29 @@ class SearchJobsService:
                 errors.append(Issue(f"{source.name}: vagas reprovadas", str(e)))
         return failed, errors
 
-    def _area_rejection(self, r: ScoredPosting) -> str:
-        return area_rejection(r.match.area, self._areas) if r.match else ""
+    def _ai_rejection(self, r: ScoredPosting) -> str:
+        """Por que o que a IA leu na vaga a reprova ('' = passa): residência em outro lugar ou área."""
+        if not r.match:
+            return ""
+        return residence_rejection(r.match.must_live_in, self._home) or area_rejection(
+            r.match.area, self._areas
+        )
 
-    def _wanted_areas(self, results: list[ScoredPosting], discarded: list[Discarded]) -> list[ScoredPosting]:
-        discarded += [Discarded(r.posting, why) for r in results if (why := self._area_rejection(r))]
-        return [r for r in results if not self._area_rejection(r)]
+    def _wanted(self, results: list[ScoredPosting], discarded: list[Discarded]) -> list[ScoredPosting]:
+        discarded += [Discarded(r.posting, why) for r in results if (why := self._ai_rejection(r))]
+        return [r for r in results if not self._ai_rejection(r)]
 
-    def _discard_areas(
+    def _discard_unwanted(
         self,
         pipeline: Pipeline,
         triage: dict[str, TriageSource],
         discarded: list[Discarded],
         now: datetime,
     ) -> list[Issue]:
-        """Tira do pipeline as vagas já avaliadas que são de uma área que não interessa. Elas viram
+        """Tira do pipeline as vagas já avaliadas que não servem, pelo que a IA leu nelas. Elas viram
         vistas, com o motivo, e as da triagem são devolvidas."""
         found = {
-            i.key: (i, why) for i in pipeline.items(Stage.NOTIFY) if (why := self._area_rejection(i.result))
+            i.key: (i, why) for i in pipeline.items(Stage.NOTIFY) if (why := self._ai_rejection(i.result))
         }
         failed, errors = self._reject({k: why for k, (_, why) in found.items() if k in triage}, triage)
         with self._store.batch():

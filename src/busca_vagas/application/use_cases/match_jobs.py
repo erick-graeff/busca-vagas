@@ -44,11 +44,16 @@ def parse_response(raw: str) -> MatchResult:
         job_summary=data.get("job_summary", ""),
         summary=data.get("summary", ""),
         area=parse_area(data.get("area")),
+        must_live_in=_text(data.get("must_live_in")),
         strengths=data.get("strengths", []),
         gaps=data.get("gaps", []),
         skills=parse_skills(data.get("skills")),
         raw=raw,
     )
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def parse_skills(items) -> list[SkillRequirement]:

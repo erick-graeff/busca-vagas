@@ -390,6 +390,16 @@
           "description": "Prompt próprio. Vazio = prompt padrão do pacote.",
           "title": "Prompt"
         },
+        "home": {
+          "default": [],
+          "description": "Onde você mora, com os nomes que valem (ex.: ['Florianópolis', 'Santa Catarina']). Descarta as vagas que, segundo a IA, exigem morar em outro lugar. Vazio = só descarta as de fora do Brasil.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Home",
+          "type": "array"
+        },
         "areas": {
           "default": [],
           "description": "Áreas de trabalho aceitas, ex.: ['software', 'ia']. A IA informa a área de cada vaga, e as de outra área são descartadas com o motivo. Vazio = todas. Um prompt próprio precisa pedir o campo 'area'.",

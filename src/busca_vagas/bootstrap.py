@@ -135,6 +135,7 @@ def build_search(
         skills_min_postings=skills_min_postings(config),
         skill_classifier=build_skill_classifier(config, model) if sync_skills and match else None,
         areas=frozenset(config.match.areas) if config.match else frozenset(),
+        home=config.match.home if config.match else (),
         workers=config.workers,
         max_minutes=config.max_minutes,
     )
